@@ -16,7 +16,7 @@ public final class KeyboardView extends View {
     public void setChord(MusicTheory.Chord chord) {
         java.util.Arrays.fill(active, false);
         if (chord != null && !chord.rest) for (int note : chord.midiNotes()) active[note % 12] = true;
-        setContentDescription(chord == null || chord.rest ? "쉼" : chord.symbol + " 코드 구성음");
+        setContentDescription(chord == null || chord.rest ? "쉼" : chord.symbol + " 코드 구성음 " + chord.toneNames());
         invalidate();
     }
     @Override protected void onDraw(Canvas canvas) {

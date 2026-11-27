@@ -47,19 +47,24 @@ public final class MainActivity extends Activity {
     private SharedPreferences preferences;
     private MusicTheory.Progression progression;
     private ProgressionEditor editor;
-    private TextView currentChord, location, nextChord, status, error, tempoLabel, barSummary, selectionLabel;
+    private TextView currentChord, location, nextChord, chordTones, status, error, tempoLabel, barSummary, selectionLabel;
     private KeyboardView keyboard;
     private LinearLayout beatRow;
     private GridLayout barGrid;
     private Button playButton, meter3, meter4, addBarButton, duplicateButton, deleteButton, undoButton;
     private ScrollView scroll;
     private ChordPickerDialog picker;
+    private int pickerIndex;
+    private boolean pickerAdding;
     private BarDrag activeDrag;
     private int dragScrollDirection;
     private boolean dragCommitted;
     private SeekBar tempo;
     private Switch loop, metronome;
     private int bpm = 96, beats = 4, highlightedBar = -1, selectedBar;
+    private int shownBeat = -1, shownChordIndex = -1;
+    private long shownCycle = -1;
+    private boolean shownLoop;
     private String shownChord = "";
     private boolean playing;
     private final Runnable ticker = new Runnable() {
@@ -104,10 +109,29 @@ public final class MainActivity extends Activity {
         });
         buildScreen();
         progression = editor.progression();
+        if (state != null) selectedBar = Math.max(0, Math.min(editor.size() - 1, state.getInt("selectedBar")));
         rebuildBars();
         previewSelectedBar();
         updateEditActions();
         if (loadError != null) showError(loadError);
+        if (state != null) {
+            scroll.post(() -> scroll.scrollTo(0, state.getInt("scrollY")));
+            ArrayList<String> draft = state.getStringArrayList("pickerDraft");
+            if (draft != null) showBarPicker(state.getInt("pickerIndex"), state.getBoolean("pickerAdding"),
+                    draft, state.getInt("pickerSlot"));
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("selectedBar", selectedBar);
+        state.putInt("scrollY", scroll.getScrollY());
+        if (picker != null && picker.isShowing()) {
+            state.putInt("pickerIndex", pickerIndex);
+            state.putBoolean("pickerAdding", pickerAdding);
+            state.putStringArrayList("pickerDraft", picker.copyDraft());
+            state.putInt("pickerSlot", picker.selectedSlot());
+        }
     }
 
     private void buildScreen() {
@@ -124,7 +148,7 @@ public final class MainActivity extends Activity {
         });
         LinearLayout content = column();
         content.setFocusableInTouchMode(true);
-        content.setPadding(dp(20), dp(22), dp(20), dp(28));
+        content.setPadding(dp(20), dp(14), dp(20), dp(28));
         scroll.addView(content);
         frame.addView(scroll);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -138,39 +162,37 @@ public final class MainActivity extends Activity {
         setContentView(frame);
 
         LinearLayout titleRow = row();
-        TextView title = text("impro.", 34, TEXT);
+        TextView title = text("impro.", 26, TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView badge = text("CHORD PRACTICE", 10, GREEN);
-        badge.setLetterSpacing(.13f);
-        titleRow.addView(badge);
         content.addView(titleRow);
-        TextView tagline = text("터치로 코드를 만들고, 드래그로 순서를 바꾸세요.", 14, MUTED);
-        add(content, tagline, 4);
 
         LinearLayout now = column();
-        now.setPadding(dp(20), dp(18), dp(20), dp(18));
+        now.setPadding(dp(16), dp(12), dp(16), dp(12));
         now.setBackground(surface(GREEN, GREEN, 20));
         location = text("", 12, INK);
         location.setTypeface(null, Typeface.BOLD);
         now.addView(location);
-        currentChord = text("Cmaj7", 48, INK);
+        currentChord = text("Cmaj7", 38, INK);
         currentChord.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         currentChord.setSingleLine(true);
-        currentChord.setAutoSizeTextTypeUniformWithConfiguration(24, 48, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-        add(now, currentChord, 8);
+        currentChord.setAutoSizeTextTypeUniformWithConfiguration(22, 38, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        add(now, currentChord, 4);
         beatRow = row();
-        add(now, beatRow, 12);
+        add(now, beatRow, 6);
         nextChord = text("", 12, INK);
-        add(now, nextChord, 14);
-        add(content, now, 22);
+        add(now, nextChord, 8);
+        add(content, now, 12);
 
+        chordTones = text("", 13, MUTED);
+        chordTones.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(content, chordTones, 8);
         keyboard = new KeyboardView(this);
-        LinearLayout.LayoutParams keysLayout = new LinearLayout.LayoutParams(-1, dp(60));
-        keysLayout.topMargin = dp(12);
+        LinearLayout.LayoutParams keysLayout = new LinearLayout.LayoutParams(-1, dp(38));
+        keysLayout.topMargin = dp(5);
         content.addView(keyboard, keysLayout);
         status = text("준비됨 · 재생 버튼으로 시작하세요", 12, MUTED);
-        add(content, status, 10);
+        add(content, status, 6);
 
         LinearLayout transport = row();
         playButton = button("▶  재생", true);
@@ -181,7 +203,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams resetLayout = new LinearLayout.LayoutParams(0, dp(54), 1);
         resetLayout.leftMargin = dp(10);
         transport.addView(reset, resetLayout);
-        add(content, transport, 14);
+        add(content, transport, 8);
 
         LinearLayout settings = column();
         settings.setPadding(dp(16), dp(14), dp(16), dp(10));
@@ -231,7 +253,6 @@ public final class MainActivity extends Activity {
         metronome = option("메트로놈", preferences.getBoolean("metronome", true));
         add(settings, loop, 6);
         settings.addView(metronome, new LinearLayout.LayoutParams(-1, dp(48)));
-        add(content, settings, 22);
         java.util.Collections.addAll(editControls, slower, faster, tempo, meter3, meter4, loop, metronome);
         changeMeter(beats);
 
@@ -240,16 +261,15 @@ public final class MainActivity extends Activity {
         undoButton = button("↶ 되돌리기", false);
         undoButton.setOnClickListener(view -> { if (!playing && editor.undo()) commitEdit("편집을 되돌렸습니다."); });
         editorTitle.addView(undoButton, new LinearLayout.LayoutParams(dp(104), dp(48)));
-        add(content, editorTitle, 24);
+        add(content, editorTitle, 12);
         error = text("", 13, Color.rgb(255, 184, 131));
         error.setVisibility(View.GONE);
         add(content, error, 8);
-        TextView hint = text("마디 터치 → 코드 선택\n카드를 길게 눌러 원하는 마디 위에 놓으면 순서 이동", 12, MUTED);
-        hint.setLineSpacing(dp(3), 1);
+        TextView hint = text("터치해 편집 · 길게 눌러 순서 이동", 12, MUTED);
         add(content, hint, 6);
 
         barSummary = text("마디", 13, MUTED);
-        add(content, barSummary, 12);
+        add(content, barSummary, 6);
         barGrid = new GridLayout(this);
         barGrid.setColumnCount(4);
         add(content, barGrid, 10);
@@ -285,7 +305,6 @@ public final class MainActivity extends Activity {
             editControls.add(preset);
         }
         add(content, presets, 14);
-        content.removeView(settings);
         add(content, settings, 22);
         TextView credit = text("내장 피아노 + 베이스 · 오프라인 재생\nInspired by Impro-Visor · 독립 구현", 11, MUTED);
         credit.setGravity(Gravity.CENTER);
@@ -332,18 +351,27 @@ public final class MainActivity extends Activity {
     }
 
     private void openBarPicker(int index, boolean adding) {
-        if (playing || activeDrag != null || (adding && editor.size() >= MusicTheory.MAX_BARS)) return;
+        List<String> chords = adding ? java.util.Collections.singletonList("C") : editor.bar(index);
+        showBarPicker(index, adding, chords, 0);
+    }
+
+    private void showBarPicker(int index, boolean adding, List<String> chords, int slot) {
+        if (playing || activeDrag != null || (picker != null && picker.isShowing()) || index < 0
+                || (adding ? index != editor.size() || index >= MusicTheory.MAX_BARS : index >= editor.size())) return;
         if (!adding) { selectedBar = index; previewSelectedBar(); updateEditActions(); }
         long revision = editor.revision();
-        List<String> chords = adding ? java.util.Collections.singletonList("C") : editor.bar(index);
-        picker = new ChordPickerDialog(this, index, chords, beats, adding, values -> {
+        pickerIndex = index;
+        pickerAdding = adding;
+        ChordPickerDialog dialog = new ChordPickerDialog(this, index, chords, slot, beats, adding, values -> {
             if (playing || editor.revision() != revision) return;
             performEdit(() -> {
                 if (adding) editor.insertBar(index, values); else editor.setBar(index, values);
                 selectedBar = index;
             }, adding ? "마디를 추가했습니다." : "코드를 저장했습니다.");
         });
-        picker.show();
+        picker = dialog;
+        dialog.setOnDismissListener(ignored -> { if (picker == dialog) picker = null; });
+        dialog.show();
     }
 
     private void previewSelectedBar() {
@@ -369,6 +397,7 @@ public final class MainActivity extends Activity {
 
     private void setPlaying(boolean value) {
         playing = value;
+        shownCycle = -1;
         playButton.setText(value ? "■  정지" : "▶  재생");
         for (View control : editControls) { control.setEnabled(!value); control.setAlpha(value ? .5f : 1f); }
         for (View card : barCards) { card.setEnabled(!value); card.setAlpha(value ? .7f : 1); }
@@ -387,11 +416,13 @@ public final class MainActivity extends Activity {
         styleButton(meter4, value == 4);
         beatRow.removeAllViews();
         beatDots.clear();
+        shownBeat = -1;
+        highlightedBar = -1;
         for (int i = 0; i < beats; i++) {
             TextView dot = text(Integer.toString(i + 1), 14, INK);
             dot.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
-            lp.rightMargin = dp(9);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            lp.rightMargin = dp(7);
             beatRow.addView(dot, lp);
             beatDots.add(dot);
         }
@@ -525,30 +556,47 @@ public final class MainActivity extends Activity {
         double inBar = beatPosition - bar * beats;
         int beat = Math.min(beats - 1, (int) inBar);
         MusicTheory.Bar measure = progression.bars.get(bar);
-        MusicTheory.Chord chord = measure.atBeat(inBar, beats);
+        int chordIndex = Math.min(measure.chords.size() - 1, (int) (inBar * measure.chords.size() / beats));
+        MusicTheory.Chord chord = measure.chords.get(chordIndex);
         if (!shownChord.equals(chord.symbol)) {
             shownChord = chord.symbol;
             currentChord.setText(chord.rest ? "쉼" : chord.symbol);
+            chordTones.setText(chord.rest ? "" : chord.toneNames());
+            chordTones.setVisibility(chord.rest ? View.GONE : View.VISIBLE);
             keyboard.setChord(chord);
         }
-        location.setText(String.format(Locale.US, "%02d / %02d 마디   ·   %d/4", bar + 1, progression.bars.size(), beats));
-        int chordIndex = Math.min(measure.chords.size() - 1, (int) (inBar * measure.chords.size() / beats));
-        String next;
-        if (chordIndex + 1 < measure.chords.size()) next = measure.chords.get(chordIndex + 1).symbol;
-        else if (bar + 1 < progression.bars.size()) next = progression.bars.get(bar + 1).chords.get(0).symbol;
-        else next = loop.isChecked() ? progression.bars.get(0).chords.get(0).symbol + " · 반복" : "끝";
-        nextChord.setText("다음  →  " + next);
-        for (int i = 0; i < beatDots.size(); i++) {
-            TextView dot = beatDots.get(i);
-            dot.setTextColor(i == beat ? GREEN : INK);
-            dot.setBackground(surface(i == beat ? INK : Color.argb(30, 26, 43, 23), Color.TRANSPARENT, 17));
+        boolean barChanged = bar != highlightedBar;
+        boolean looping = loop.isChecked();
+        if (barChanged || shownChordIndex != chordIndex || shownLoop != looping) {
+            String next;
+            if (chordIndex + 1 < measure.chords.size()) next = measure.chords.get(chordIndex + 1).symbol;
+            else if (bar + 1 < progression.bars.size()) next = progression.bars.get(bar + 1).chords.get(0).symbol;
+            else next = looping ? progression.bars.get(0).chords.get(0).symbol + " · 반복" : "끝";
+            nextChord.setText("다음  →  " + next);
+            shownChordIndex = chordIndex;
+            shownLoop = looping;
         }
-        if (bar != highlightedBar) {
+        boolean beatChanged = shownBeat != beat;
+        if (beatChanged) {
+            for (int i = 0; i < beatDots.size(); i++) {
+                if (shownBeat >= 0 && i != shownBeat && i != beat) continue;
+                TextView dot = beatDots.get(i);
+                dot.setTextColor(i == beat ? GREEN : INK);
+                dot.setBackground(surface(i == beat ? INK : Color.argb(30, 26, 43, 23), Color.TRANSPARENT, 17));
+            }
+            shownBeat = beat;
+        }
+        if (barChanged) {
+            location.setText(String.format(Locale.US, "%02d / %02d 마디   ·   %d/4", bar + 1, progression.bars.size(), beats));
             highlightedBar = bar;
             if (playing) { selectedBar = bar; updateEditActions(); }
             refreshCardStyles();
         }
-        if (playing) status.setText("재생 중 · " + (frames / total + 1) + "회차 · " + (beat + 1) + "/" + beats + "박");
+        long cycle = frames / total + 1;
+        if (playing && (beatChanged || shownCycle != cycle)) {
+            status.setText("재생 중 · " + cycle + "회차 · " + (beat + 1) + "/" + beats + "박");
+            shownCycle = cycle;
+        }
     }
 
     private void saveSettings() {

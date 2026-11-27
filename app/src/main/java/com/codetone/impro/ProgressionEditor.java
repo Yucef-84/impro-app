@@ -90,6 +90,6 @@ public final class ProgressionEditor {
     private static String join(List<List<String>> source) {
         List<String> result = new ArrayList<>();
         for (List<String> bar : source) result.add(String.join(" ", bar));
-        return String.join(" | ", result);
+        return MusicTheory.formatBars(result);
     }
 }

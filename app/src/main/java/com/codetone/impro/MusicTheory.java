@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
 /** Independently implemented chord symbols and equal-duration leadsheet bars. */
 public final class MusicTheory {
     private MusicTheory() {}
+    private static final String NOTE_LETTERS = "CDEFGAB";
+    private static final int[] NATURAL_PITCHES = {0, 2, 4, 5, 7, 9, 11};
     public static final int MAX_BARS = 64;
     private static final Pattern SYMBOL = Pattern.compile("^([A-Ga-g])([#b]?)([^/]*)(?:/([A-Ga-g])([#b]?))?$");
     private static final Map<String, int[]> QUALITIES = new LinkedHashMap<>();
@@ -81,6 +83,31 @@ public final class MusicTheory {
             return notes;
         }
 
+        public String toneNames() {
+            if (rest) return "";
+            int rootLetter = NOTE_LETTERS.indexOf(symbol.charAt(0));
+            List<String> tones = new ArrayList<>();
+            for (int interval : intervals) {
+                int steps = switch (interval) {
+                    case 0 -> 0;
+                    case 2, 13, 14, 15 -> 1;
+                    case 3, 4 -> 2;
+                    case 5, 17, 18 -> 3;
+                    case 6, 7, 8 -> 4;
+                    case 9 -> intervals[2] == 6 ? 6 : 5;
+                    case 21 -> 5;
+                    case 10, 11 -> 6;
+                    default -> throw new IllegalStateException("Unknown chord interval: " + interval);
+                };
+                int letter = (rootLetter + steps) % NOTE_LETTERS.length();
+                int alteration = Math.floorMod(root + interval - NATURAL_PITCHES[letter] + 6, 12) - 6;
+                StringBuilder note = new StringBuilder().append(NOTE_LETTERS.charAt(letter));
+                for (int i = 0; i < Math.abs(alteration); i++) note.append(alteration < 0 ? '♭' : '♯');
+                tones.add(note.toString());
+            }
+            return String.join(" · ", tones);
+        }
+
         /** Pick a compact inversion close to the preceding chord. */
         public int[] voiceNear(int[] previous) {
             if (rest) return new int[0];
@@ -130,13 +157,16 @@ public final class MusicTheory {
         public final List<Bar> bars;
         private Progression(List<Bar> bars) { this.bars = Collections.unmodifiableList(new ArrayList<>(bars)); }
         public String normalized() {
-            StringBuilder result = new StringBuilder();
-            for (Bar bar : bars) {
-                if (result.length() > 0) result.append(" | ");
-                result.append(bar.label());
-            }
-            return result.toString();
+            List<String> labels = new ArrayList<>();
+            for (Bar bar : bars) labels.add(bar.label());
+            return formatBars(labels);
         }
+    }
+
+    static String formatBars(List<String> bars) {
+        String joined = String.join(" | ", bars);
+        // A bare space-separated string is the legacy shorthand for separate bars.
+        return bars.size() == 1 && joined.contains(" ") ? "| " + joined + " |" : joined;
     }
 
     public static Chord parseChord(String input) {

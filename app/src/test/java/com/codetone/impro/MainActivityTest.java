@@ -122,6 +122,39 @@ public class MainActivityTest {
         assertEquals(4, first(root, GridLayout.class).getChildCount());
     }
 
+    @Test public void singleBarWithTwoChordsSurvivesSavingAndRelaunch() {
+        for (int i = 0; i < 3; i++) button("삭제").performClick();
+        View dialog = openPicker(0);
+        press(dialog, "+ 코드");
+        press(dialog, "D");
+        press(dialog, "m7");
+        assertNotNull(label(dialog, "코드 2개 · 각각 2박씩 연주"));
+        press(dialog, "저장");
+        assertEquals(1, editor().size());
+        assertEquals("G7  Dm7", barText(0));
+        controller.pause().stop().destroy();
+        launch();
+        assertEquals(1, editor().size());
+        assertEquals("G7  Dm7", barText(0));
+        assertNotNull(label(root, "다음  →  Dm7"));
+    }
+
+    @Test public void recreatingActivityRestoresUncommittedDraftAndActiveSlot() {
+        View dialog = openPicker(1);
+        press(dialog, "+ 코드");
+        press(dialog, "F");
+        assertEquals("Am7", barText(1));
+        controller.recreate();
+        activity = controller.get();
+        root = activity.getWindow().getDecorView();
+        dialog = dialogRoot();
+        assertNotNull(label(dialog, "코드 2개 · 각각 2박씩 연주"));
+        assertNotNull(label(dialog, "Fm7"));
+        press(dialog, "D");
+        press(dialog, "저장");
+        assertEquals("Am7  Dm7", barText(1));
+    }
+
     @Test public void nativeDragEventsReorderForwardAndBackward() {
         drop(0, 2);
         assertEquals("Am7 | Dm7 | Cmaj7 | G7", editor().serialize());

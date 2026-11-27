@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $taskProject = Split-Path -Parent $PSScriptRoot
 Push-Location $taskProject
 try {
+    & (Join-Path $PSScriptRoot 'test-engine.ps1')
     $taskArguments = @('--console=plain', ':app:assembleDebug', ':app:lintDebug', ':app:testDebugUnitTest')
     if ($Offline) { $taskArguments = @('--offline') + $taskArguments }
     & ./gradlew.bat @taskArguments

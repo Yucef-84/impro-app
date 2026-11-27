@@ -27,6 +27,10 @@ public final class EngineTest {
         equal(MusicTheory.parseChord("C69").midiNotes(), MusicTheory.parseChord("C6/9").midiNotes(), "six nine");
         check(MusicTheory.parseChord("C6/9/E").bass == 4, "six nine plus slash bass");
         check(MusicTheory.parseChord("N.C.").rest, "rest");
+        check(MusicTheory.parseChord("Dm7").toneNames().equals("D · F · A · C"), "minor seventh tone names");
+        check(MusicTheory.parseChord("Bbm7/E").toneNames().equals("B♭ · D♭ · F · A♭"), "flat chord spelling");
+        check(MusicTheory.parseChord("Cdim7").toneNames().equals("C · E♭ · G♭ · B♭♭"), "diminished seventh spelling");
+        check(MusicTheory.parseChord("F#maj7").toneNames().equals("F♯ · A♯ · C♯ · E♯"), "sharp chord spelling");
         for (String chord : new String[]{"C", "Am7", "Dm9", "G13", "Cmaj7", "F#dim7", "Bb7#5#9"}) {
             int[] voicing = MusicTheory.parseChord(chord).voiceNear(new int[]{60, 64, 67, 71});
             for (int note : voicing) check(note >= 48 && note <= 88, "voicing register: " + chord);
@@ -102,6 +106,26 @@ public final class EngineTest {
         editor.replace("Dm7 G7 | Cmaj7");
         check(editor.size() == 2 && editor.undo(), "preset replacement can be undone");
         check(editor.serialize().equals(before), "undo preset restores whole progression");
+
+        ProgressionEditor single = new ProgressionEditor("Dm7");
+        single.setBar(0, java.util.List.of("Dm7", "G7"));
+        checkSingleBar(single);
+        checkSingleBar(new ProgressionEditor(single.serialize()));
+        check(single.undo() && single.size() == 1 && single.bar(0).size() == 1, "undo single-bar edit");
+
+        ProgressionEditor deleteToOne = new ProgressionEditor("Dm7 G7 | Cmaj7");
+        deleteToOne.removeBar(1);
+        checkSingleBar(deleteToOne);
+        checkSingleBar(new ProgressionEditor(deleteToOne.serialize()));
+        check(deleteToOne.undo() && deleteToOne.size() == 2, "undo deletion that left one bar");
+    }
+
+    private static void checkSingleBar(ProgressionEditor editor) {
+        check(editor.size() == 1 && editor.bar(0).equals(java.util.List.of("Dm7", "G7")), "one bar keeps two chords");
+        MusicTheory.Bar bar = editor.progression().bars.get(0);
+        check(bar.atBeat(1.999, 4).symbol.equals("Dm7") && bar.atBeat(2, 4).symbol.equals("G7"), "two beats per chord");
+        AudioRenderer renderer = new AudioRenderer(editor.progression(), 120, 4, false, false);
+        check(renderer.totalFrames == 2L * AudioRenderer.SAMPLE_RATE, "edited song plays for one bar");
     }
 
     private static void audioTimingAndSignal() {

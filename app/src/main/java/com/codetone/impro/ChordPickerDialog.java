@@ -38,10 +38,9 @@ public final class ChordPickerDialog extends Dialog {
     private final String title;
     private final boolean adding;
     private final Map<String, Button> rootButtons = new LinkedHashMap<>(), accidentalButtons = new LinkedHashMap<>(), qualityButtons = new LinkedHashMap<>();
-    private final List<Button> slots = new ArrayList<>();
     private LinearLayout slotRow;
     private GridLayout extended;
-    private TextView preview, division;
+    private TextView preview, division, chordTones;
     private KeyboardView keyboard;
     private Button addChord, removeChord, bassButton, restButton, extendedButton;
     private int selected;
@@ -49,20 +48,24 @@ public final class ChordPickerDialog extends Dialog {
     private boolean rest;
     private final int beats;
 
-    public ChordPickerDialog(Activity activity, int barIndex, List<String> chords, int beats, boolean adding, OnSave onSave) {
+    public ChordPickerDialog(Activity activity, int barIndex, List<String> chords, int slot, int beats, boolean adding, OnSave onSave) {
         super(activity);
         this.title = String.format(java.util.Locale.US, "%02d마디 · 코드 선택", barIndex + 1);
         this.draft = new ArrayList<>(chords);
+        selected = Math.max(0, Math.min(slot, draft.size() - 1));
         this.onSave = onSave;
         this.beats = beats;
         this.adding = adding;
     }
 
+    ArrayList<String> copyDraft() { return new ArrayList<>(draft); }
+    int selectedSlot() { return selected; }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = column();
-        panel.setPadding(dp(18), dp(20), dp(18), dp(14));
+        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
         panel.setBackground(surface(BG, false));
         LinearLayout heading = row();
         TextView name = label(title, 20, TEXT);
@@ -77,10 +80,11 @@ public final class ChordPickerDialog extends Dialog {
         content.setPadding(0, dp(8), 0, dp(12));
         scroll.addView(content);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        content.addView(label("마디 안의 코드", 12, MUTED));
-        slotRow = row();
-        add(content, slotRow, 8);
         LinearLayout slotTools = row();
+        preview = label("", 23, GREEN);
+        preview.setTypeface(null, Typeface.BOLD);
+        preview.setMaxLines(2);
+        slotTools.addView(preview, new LinearLayout.LayoutParams(0, -2, 1));
         addChord = button("+ 코드", false);
         addChord.setOnClickListener(view -> {
             if (draft.size() >= 4) return;
@@ -95,22 +99,19 @@ public final class ChordPickerDialog extends Dialog {
             selected = Math.min(selected, draft.size() - 1);
             loadSlot();
         });
-        slotTools.addView(addChord, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        toolsLp.leftMargin = dp(8);
+        slotTools.addView(addChord, new LinearLayout.LayoutParams(dp(64), dp(48)));
+        LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(dp(70), dp(48));
+        toolsLp.leftMargin = dp(6);
         slotTools.addView(removeChord, toolsLp);
-        add(content, slotTools, 8);
+        add(content, slotTools, 0);
+        chordTones = label("", 13, MUTED);
+        add(content, chordTones, 0);
+        slotRow = row();
+        add(content, slotRow, 6);
         division = label("", 12, MUTED);
-        add(content, division, 8);
-        preview = label("", 32, GREEN);
-        preview.setTypeface(null, Typeface.BOLD);
-        add(content, preview, 18);
-        keyboard = new KeyboardView(getContext());
-        LinearLayout.LayoutParams keysLp = new LinearLayout.LayoutParams(-1, dp(48));
-        keysLp.topMargin = dp(8);
-        content.addView(keyboard, keysLp);
+        add(content, division, 4);
 
-        add(content, label("루트음", 13, MUTED), 20);
+        add(content, label("루트음", 13, MUTED), 8);
         GridLayout roots = grid(4);
         int index = 0;
         for (String note : new String[]{"C", "D", "E", "F", "G", "A", "B"}) {
@@ -138,7 +139,7 @@ public final class ChordPickerDialog extends Dialog {
         }
         add(content, accidentals, 4);
 
-        add(content, label("코드 종류", 13, MUTED), 18);
+        add(content, label("코드 종류", 13, MUTED), 8);
         GridLayout common = grid(4);
         for (int i = 0; i < COMMON.length; i++) cell(common, qualityButton(COMMON[i]), i, 4);
         add(content, common, 8);
@@ -156,6 +157,10 @@ public final class ChordPickerDialog extends Dialog {
         bassButton = button("베이스 · 루트", false);
         bassButton.setOnClickListener(view -> chooseBass());
         add(content, bassButton, 12);
+        keyboard = new KeyboardView(getContext());
+        LinearLayout.LayoutParams keysLp = new LinearLayout.LayoutParams(-1, dp(36));
+        keysLp.topMargin = dp(8);
+        content.addView(keyboard, keysLp);
 
         Button save = button(adding ? "마디 추가" : "저장", true);
         save.setOnClickListener(view -> {
@@ -211,16 +216,19 @@ public final class ChordPickerDialog extends Dialog {
     }
     private void refresh() {
         slotRow.removeAllViews();
-        slots.clear();
-        for (int i = 0; i < draft.size(); i++) {
+        boolean hasSlots = draft.size() > 1;
+        slotRow.setVisibility(hasSlots ? View.VISIBLE : View.GONE);
+        removeChord.setVisibility(hasSlots ? View.VISIBLE : View.GONE);
+        division.setVisibility(hasSlots ? View.VISIBLE : View.GONE);
+        for (int i = 0; hasSlots && i < draft.size(); i++) {
             final int slot = i;
             Button button = button(draft.get(i).equals("NC") ? "쉼" : draft.get(i), i == selected);
+            button.setSelected(i == selected);
             button.setContentDescription((i + 1) + "번 코드 " + draft.get(i));
             button.setOnClickListener(view -> { selected = slot; loadSlot(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1);
             if (i > 0) lp.leftMargin = dp(6);
             slotRow.addView(button, lp);
-            slots.add(button);
         }
         addChord.setEnabled(draft.size() < 4);
         removeChord.setEnabled(draft.size() > 1);
@@ -229,11 +237,14 @@ public final class ChordPickerDialog extends Dialog {
         String length = String.format(java.util.Locale.US, "%.2f", (double) beats / draft.size()).replaceAll("0+$", "").replaceAll("\\.$", "");
         division.setText("코드 " + draft.size() + "개 · 각각 " + length + "박씩 연주");
         preview.setText(rest ? "쉼 · NC" : draft.get(selected));
-        keyboard.setChord(MusicTheory.parseChord(draft.get(selected)));
-        for (Map.Entry<String, Button> item : rootButtons.entrySet()) style(item.getValue(), !rest && item.getKey().equals(root));
-        for (Map.Entry<String, Button> item : accidentalButtons.entrySet()) style(item.getValue(), !rest && item.getKey().equals(accidental));
-        for (Map.Entry<String, Button> item : qualityButtons.entrySet()) style(item.getValue(), !rest && item.getKey().equals(quality));
-        style(restButton, rest);
+        MusicTheory.Chord chord = MusicTheory.parseChord(draft.get(selected));
+        chordTones.setText(chord.toneNames());
+        chordTones.setVisibility(rest ? View.GONE : View.VISIBLE);
+        keyboard.setChord(chord);
+        for (Map.Entry<String, Button> item : rootButtons.entrySet()) select(item.getValue(), !rest && item.getKey().equals(root));
+        for (Map.Entry<String, Button> item : accidentalButtons.entrySet()) select(item.getValue(), !rest && item.getKey().equals(accidental));
+        for (Map.Entry<String, Button> item : qualityButtons.entrySet()) select(item.getValue(), !rest && item.getKey().equals(quality));
+        select(restButton, rest);
         bassButton.setText("베이스 · " + (bass == null ? "루트" : bass));
         bassButton.setEnabled(!rest);
         bassButton.setAlpha(rest ? .4f : 1f);
@@ -267,7 +278,14 @@ public final class ChordPickerDialog extends Dialog {
         button.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         style(button, active); return button;
     }
-    private void style(Button button, boolean active) { button.setTextColor(active ? BG : TEXT); button.setBackground(surface(active ? GREEN : PANEL, active)); }
+    private void select(Button button, boolean active) {
+        button.setSelected(active);
+        style(button, active);
+    }
+    private void style(Button button, boolean active) {
+        button.setTextColor(active ? BG : TEXT);
+        button.setBackground(surface(active ? GREEN : PANEL, active));
+    }
     private GradientDrawable surface(int fill, boolean active) { GradientDrawable view = new GradientDrawable(); view.setColor(fill); view.setCornerRadius(dp(12)); view.setStroke(dp(1), active ? GREEN : Color.rgb(58, 75, 62)); return view; }
     private void add(LinearLayout parent, View view, int margin) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(margin); parent.addView(view, lp); }
     private int dp(int value) { return Math.round(value * getContext().getResources().getDisplayMetrics().density); }
