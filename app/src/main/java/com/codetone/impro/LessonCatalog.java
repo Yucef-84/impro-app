@@ -5,15 +5,38 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** Built-in exercises from one-note rhythm to a full blues chorus. */
+import static com.codetone.impro.AudioRenderer.ClickPattern.BACKBEAT;
+import static com.codetone.impro.AudioRenderer.ClickPattern.EVERY_BEAT;
+import static com.codetone.impro.AudioRenderer.Feel.STRAIGHT;
+import static com.codetone.impro.AudioRenderer.Feel.SWING;
+
+/** Built-in exercises for the introductory course and the first intermediate swing lessons. */
 final class LessonCatalog {
     static final int BEATS_PER_BAR = 4;
     static final int BARS_PER_BLUES_SECTION = 4;
+    static final int INTRODUCTORY_LESSONS = 8;
     private static final AudioRenderer.MelodyNote[] LISTENING_PHRASE = {
             note(.5, .5, 77), note(1, .5, 76), note(2, 1, 74),
             note(4.5, .5, 77), note(5, .5, 74), note(6, 1, 71),
             note(8, 2, 72)
     };
+    private static final AudioRenderer.MelodyNote[] TWO_NOTE_EIGHTHS = {
+            note(0, .5, 72), note(.5, .5, 76), note(1, .5, 72), note(1.5, .5, 76),
+            note(2, .5, 72), note(2.5, .5, 76), note(3, .5, 72), note(3.5, .5, 76)
+    };
+    private static final AudioRenderer.MelodyNote[] SWING_BLUES_PHRASE = {
+            note(0, .5, 72), note(.5, .5, 75), note(2, 1, 79),
+            note(8, .5, 72), note(8.5, .5, 75), note(10, 1, 79),
+            note(16, .5, 72), note(16.5, .5, 75), note(18, 1, 79),
+            note(24, .5, 72), note(24.5, .5, 75), note(26, 1, 79),
+            note(32, .5, 79), note(32.5, .5, 75), note(34, 1, 72), note(40, 1, 72)
+    };
+    private static final String[] SWING_BLUES_HINTS = {
+            "첫 구간 · C–E♭–G", "한 마디 쉬기", "질문을 한 번 더", "둘째 구간 준비",
+            "둘째 구간 · C–E♭–G", "한 마디 쉬기", "질문을 한 번 더", "마지막 구간 준비",
+            "마지막 구간 · G–E♭–C", "한 마디 쉬기", "짧게 마무리", "첫 마디로 돌아가기"
+    };
+    private static final String[] SWING_GUIDE_TONES = {"F · 3음", "F · 7음", "E · 3음", "E · 3음"};
     static final List<Lesson> ALL = Collections.unmodifiableList(Arrays.asList(
             new Lesson("one-note", "한 음으로 박자 타기",
                     "같은 음으로 연주하는 박과 쉬는 박을 구분합니다.", 60, "Cmaj7",
@@ -107,7 +130,37 @@ final class LessonCatalog {
                             note(8.5, .5, 79), note(9, 1, 75), note(11, .5, 72), note(14, 1, 72),
                             note(17, 1, 79), note(18, 1, 75), note(19.5, .5, 72), note(24, 2, 72),
                             note(32, 1, 79), note(34, .5, 75), note(35, .5, 72), note(40, 2, 72)),
-                    "12마디 동안 박을 유지하고 모티브를 한 번 변형했나요? 한 마디 이상 쉬고, 다음 첫 마디가 어디인지 짚었나요?")
+                    "12마디 동안 박을 유지하고 모티브를 한 번 변형했나요? 한 마디 이상 쉬고, 다음 첫 마디가 어디인지 짚었나요?"),
+            new Lesson("swing-comparison", "스트레이트와 스윙 듣기",
+                    "같은 음과 템포에서 8분음표 두 번째 음이 들어오는 위치를 비교합니다.", 76, "Cmaj7",
+                    rhythmExercise(STRAIGHT, EVERY_BEAT,
+                            "스트레이트 예시를 듣고 한 박을 반씩 나누어 따라 연주하세요. 첫 음은 메트로놈과 함께 들어갑니다.",
+                            new String[]{"C–E · 두 음을 균등하게"}, TWO_NOTE_EIGHTHS),
+                    rhythmExercise(SWING, EVERY_BEAT,
+                            "같은 예시를 2:1 스윙으로 들어 보세요. 같은 BPM에서 두 번째 음만 더 늦게 들어오는 차이를 손뼉과 악기로 따라 합니다.",
+                            new String[]{"C–E · 두 번째 음을 늦게"}, TWO_NOTE_EIGHTHS),
+                    "스트레이트와 스윙의 차이를 듣고, 스윙으로 네 마디를 이어 연주하며 매 박 첫 음을 맞췄나요?"),
+            new Lesson("swing-backbeat", "2·4박을 느끼며 스윙하기",
+                    "12마디 블루스에서 2·4박을 느끼고, 쉬는 동안에도 마디를 셉니다.", 80, MusicTheory.C_BLUES,
+                    rhythmExercise(SWING, EVERY_BEAT,
+                            "매 박 클릭과 함께 예시를 듣고 짧은 모티브를 연주하세요. 한 마디를 쉬어도 박을 계속 셉니다.",
+                            SWING_BLUES_HINTS, SWING_BLUES_PHRASE),
+                    rhythmExercise(SWING, BACKBEAT,
+                            "클릭이 나오는 곳을 2박과 4박으로 세세요. 같은 모티브를 연주하고, 5·9·다음 1마디를 짚습니다.",
+                            SWING_BLUES_HINTS, SWING_BLUES_PHRASE),
+                    "2·4박 클릭만 들으면서 쉬는 마디를 지나 5·9·다음 1마디에 제때 들어갔나요?"),
+            new Lesson("swing-guide-tones", "스윙 위에서 코드 전환 맞추기",
+                    "ii–V–I에서 목표음에 맞춰 들어가고, 그 사이에 스윙 8분음표를 넣습니다.", 80,
+                    "Dm7 | G7 | Cmaj7 | Cmaj7",
+                    rhythmExercise(SWING, EVERY_BEAT,
+                            "코드마다 첫 박에 한 음씩 연주하세요. 첫 두 마디는 같은 음을, 셋째 마디에서는 반음 아래 음을 연주합니다.",
+                            SWING_GUIDE_TONES, note(0, 3, 77), note(4, 3, 77), note(8, 3, 76), note(12, 3, 76)),
+                    rhythmExercise(SWING, EVERY_BEAT,
+                            "마디 중간에 스윙 8분음표 두 개를 더해 보세요. 셋째 마디의 첫 박은 그대로 유지합니다.",
+                            SWING_GUIDE_TONES, note(0, 1, 77), note(2, .5, 74), note(2.5, .5, 76),
+                            note(4, 1, 77), note(6, .5, 74), note(6.5, .5, 71),
+                            note(8, 2, 76), note(12, 2, 76)),
+                    "8분음표를 넣어도 Cmaj7 첫 박에 E를 늦지 않게 두 번 연주했나요?")
     ));
 
     private LessonCatalog() {}
@@ -126,19 +179,29 @@ final class LessonCatalog {
     }
 
     private static Exercise inKey(String progression, String instruction, String[] targets, AudioRenderer.MelodyNote... melody) {
+        return exercise(progression, instruction, singleTargets(targets), AudioRenderer.Rhythm.BASIC, melody);
+    }
+
+    private static Exercise rhythmExercise(AudioRenderer.Feel feel, AudioRenderer.ClickPattern click, String instruction,
+            String[] targets, AudioRenderer.MelodyNote... melody) {
+        return exercise(null, instruction, singleTargets(targets), new AudioRenderer.Rhythm(feel, click, true), melody);
+    }
+
+    private static String[][] singleTargets(String[] targets) {
         String[][] perBar = new String[targets.length][];
         for (int i = 0; i < targets.length; i++) perBar[i] = new String[]{targets[i]};
-        return exercise(progression, instruction, perBar, melody);
+        return perBar;
     }
 
     private static Exercise exercise(String instruction, String[][] targets, AudioRenderer.MelodyNote... melody) {
-        return exercise(null, instruction, targets, melody);
+        return exercise(null, instruction, targets, AudioRenderer.Rhythm.BASIC, melody);
     }
 
-    private static Exercise exercise(String progression, String instruction, String[][] targets, AudioRenderer.MelodyNote... melody) {
+    private static Exercise exercise(String progression, String instruction, String[][] targets, AudioRenderer.Rhythm rhythm,
+            AudioRenderer.MelodyNote... melody) {
         List<List<String>> byBar = new ArrayList<>();
         for (String[] bar : targets) byBar.add(Collections.unmodifiableList(Arrays.asList(bar)));
-        return new Exercise(instruction, progression == null ? null : MusicTheory.parse(progression),
+        return new Exercise(instruction, progression == null ? null : MusicTheory.parse(progression), rhythm,
                 Collections.unmodifiableList(byBar),
                 Collections.unmodifiableList(Arrays.asList(melody)));
     }
@@ -187,11 +250,13 @@ final class LessonCatalog {
         final MusicTheory.Progression progression;
         final List<List<String>> targets;
         final List<AudioRenderer.MelodyNote> melody;
+        final AudioRenderer.Rhythm rhythm;
 
-        Exercise(String instruction, MusicTheory.Progression progression, List<List<String>> targets,
+        Exercise(String instruction, MusicTheory.Progression progression, AudioRenderer.Rhythm rhythm, List<List<String>> targets,
                 List<AudioRenderer.MelodyNote> melody) {
             this.instruction = instruction;
             this.progression = progression;
+            this.rhythm = rhythm;
             this.targets = targets;
             this.melody = melody;
         }

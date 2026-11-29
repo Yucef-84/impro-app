@@ -53,8 +53,11 @@ public final class LessonActivity extends Activity {
     private AudioRenderer renderer;
     private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
     private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
+    private Button feelButton, clickButton;
     private Switch repeat;
     private int exerciseIndex, bpm, firstBar, endBar, hintMode;
+    private AudioRenderer.Feel feel;
+    private AudioRenderer.ClickPattern clickPattern;
     private int displayedBeat = Integer.MIN_VALUE, displayedBar = -1, displayedChord;
     private long displayedPass;
     private boolean example;
@@ -112,6 +115,13 @@ public final class LessonActivity extends Activity {
 
         bpm = state == null ? lesson.bpm : state.getInt("bpm", lesson.bpm);
         exerciseIndex = state == null ? 0 : state.getInt("exercise");
+        resetRhythm();
+        if (state != null) {
+            feel = state.getBoolean("swing", feel == AudioRenderer.Feel.SWING)
+                    ? AudioRenderer.Feel.SWING : AudioRenderer.Feel.STRAIGHT;
+            clickPattern = state.getBoolean("backbeat", clickPattern == AudioRenderer.ClickPattern.BACKBEAT)
+                    ? AudioRenderer.ClickPattern.BACKBEAT : AudioRenderer.ClickPattern.EVERY_BEAT;
+        }
         int bars = chart().bars.size();
         firstBar = state == null ? 0 : state.getInt("firstBar");
         endBar = state == null ? bars : state.getInt("endBar", bars);
@@ -123,11 +133,15 @@ public final class LessonActivity extends Activity {
     private void buildLibrary(LinearLayout content) {
         completedCount = text("", 14, GREEN);
         add(content, completedCount, 0);
-        for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
+        for (int index = 0; index < LessonCatalog.ALL.size(); index++) {
+            if (index == 0) add(content, text("입문 · 1–8레슨", 15, MUTED), 12);
+            if (index == LessonCatalog.INTRODUCTORY_LESSONS)
+                add(content, text("중급 · 9–11레슨", 15, MUTED), 18);
+            LessonCatalog.Lesson entry = LessonCatalog.ALL.get(index);
             LinearLayout card = column();
             card.setPadding(dp(14), dp(12), dp(14), dp(12));
             card.setBackground(surface(PANEL, 14));
-            Button open = button((LessonCatalog.ALL.indexOf(entry) + 1) + ". " + entry.title, false);
+            Button open = button((index + 1) + ". " + entry.title, false);
             open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             open.setBackgroundColor(Color.TRANSPARENT);
             open.setPadding(0, 0, 0, 0);
@@ -165,8 +179,11 @@ public final class LessonActivity extends Activity {
         for (int index = 0; index < exerciseButtons.length; index++) {
             final int selected = index;
             exerciseButtons[index].setOnClickListener(view -> {
-                exerciseIndex = selected;
-                updateExercise();
+                if (exerciseIndex != selected) {
+                    exerciseIndex = selected;
+                    resetRhythm();
+                    updateExercise();
+                }
             });
             sessionControls.add(exerciseButtons[index]);
         }
@@ -189,6 +206,16 @@ public final class LessonActivity extends Activity {
         hintButton = button("", false);
         hintButton.setOnClickListener(view -> chooseHint());
         add(content, pair(rangeButton, hintButton), 8);
+
+        if (exercise().rhythm != AudioRenderer.Rhythm.BASIC) {
+            feelButton = button("", false);
+            feelButton.setOnClickListener(view -> chooseFeel());
+            clickButton = button("", false);
+            clickButton.setOnClickListener(view -> chooseClickPattern());
+            add(content, pair(feelButton, clickButton), 8);
+            sessionControls.add(feelButton);
+            sessionControls.add(clickButton);
+        }
 
         LinearLayout tempoRow = new LinearLayout(this);
         tempoRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -244,10 +271,11 @@ public final class LessonActivity extends Activity {
             button.setSelected(index == exerciseIndex);
             style(button, index == exerciseIndex);
         }
-        instruction.setText(lesson.exercises.get(exerciseIndex).instruction);
+        instruction.setText(exercise().instruction);
         displayedBar = -1;
         int bars = chart().bars.size();
         setRange(Math.min(firstBar, bars - 1), Math.min(endBar, bars));
+        updateRhythmLabels();
         updateControls();
     }
 
@@ -335,13 +363,46 @@ public final class LessonActivity extends Activity {
         hint.setVisibility(hintMode == 2 ? View.GONE : View.VISIBLE);
         if (hintMode == 0) {
             String label = chart().bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION ? "연주 힌트  " : "목표음  ";
-            hint.setText(label + lesson.exercises.get(exerciseIndex).targets.get(displayedBar).get(displayedChord));
+            hint.setText(label + exercise().targets.get(displayedBar).get(displayedChord));
         } else if (hintMode == 1) {
             hint.setText("구성음  " + chart().bars.get(displayedBar).chords.get(displayedChord).toneNames());
         }
     }
 
     private MusicTheory.Progression chart() { return lesson.progressionFor(exerciseIndex); }
+
+    private LessonCatalog.Exercise exercise() { return lesson.exercises.get(exerciseIndex); }
+
+    private void resetRhythm() {
+        feel = exercise().rhythm.feel;
+        clickPattern = exercise().rhythm.click;
+    }
+
+    private void chooseFeel() {
+        new AlertDialog.Builder(this).setTitle("8분음표 리듬")
+                .setSingleChoiceItems(new String[]{"스트레이트", "스윙 (2:1)"}, feel.ordinal(), (dialog, which) -> {
+                    feel = AudioRenderer.Feel.values()[which];
+                    updateRhythmLabels();
+                    status.setText(READY);
+                    dialog.dismiss();
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void chooseClickPattern() {
+        new AlertDialog.Builder(this).setTitle("메트로놈 클릭")
+                .setSingleChoiceItems(new String[]{"매 박", "2·4박"}, clickPattern.ordinal(), (dialog, which) -> {
+                    clickPattern = AudioRenderer.ClickPattern.values()[which];
+                    updateRhythmLabels();
+                    status.setText(READY);
+                    dialog.dismiss();
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void updateRhythmLabels() {
+        if (feelButton == null) return;
+        feelButton.setText(feel == AudioRenderer.Feel.SWING ? "리듬 · 스윙 (2:1)" : "리듬 · 스트레이트");
+        clickButton.setText(clickPattern == AudioRenderer.ClickPattern.BACKBEAT ? "클릭 · 2·4박" : "클릭 · 매 박");
+    }
 
     private void changeTempo(int delta) {
         bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, bpm + delta));
@@ -354,10 +415,11 @@ public final class LessonActivity extends Activity {
             player.stop();
             return;
         }
-        LessonCatalog.Exercise exercise = lesson.exercises.get(exerciseIndex);
+        LessonCatalog.Exercise exercise = exercise();
+        AudioRenderer.Rhythm rhythm = new AudioRenderer.Rhythm(feel, clickPattern, exercise.rhythm.ride);
         AudioRenderer session = new AudioRenderer(chart(), bpm, LessonCatalog.BEATS_PER_BAR,
                 !withExample && repeat.isChecked(), true, firstBar, endBar, true,
-                withExample ? exercise.melody : Collections.emptyList());
+                withExample ? exercise.melody : Collections.emptyList(), rhythm);
         try {
             player.start(session);
         } catch (IllegalStateException error) {
@@ -444,6 +506,8 @@ public final class LessonActivity extends Activity {
         state.putInt("endBar", endBar);
         state.putInt("exercise", exerciseIndex);
         state.putInt("hint", hintMode);
+        state.putBoolean("swing", feel == AudioRenderer.Feel.SWING);
+        state.putBoolean("backbeat", clickPattern == AudioRenderer.ClickPattern.BACKBEAT);
         state.putBoolean("repeat", repeat.isChecked());
     }
 

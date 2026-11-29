@@ -8,7 +8,7 @@ import java.util.List;
 public final class AudioRenderer {
     public static final int SAMPLE_RATE = 44100;
     private static final int TABLE_SIZE = 4096;
-    private static final int PIANO = 0, BASS = 1, CLICK = 2, MELODY = 3;
+    private static final int PIANO = 0, BASS = 1, CLICK = 2, MELODY = 3, RIDE = 4;
     private static final double[] SINE = new double[TABLE_SIZE];
     static {
         for (int i = 0; i < TABLE_SIZE; i++) SINE[i] = Math.sin(2 * Math.PI * i / TABLE_SIZE);
@@ -33,6 +33,11 @@ public final class AudioRenderer {
 
     AudioRenderer(MusicTheory.Progression progression, int bpm, int beatsPerBar, boolean looping,
             boolean metronome, int firstBar, int endBar, boolean countIn, List<MelodyNote> melody) {
+        this(progression, bpm, beatsPerBar, looping, metronome, firstBar, endBar, countIn, melody, Rhythm.BASIC);
+    }
+
+    AudioRenderer(MusicTheory.Progression progression, int bpm, int beatsPerBar, boolean looping,
+            boolean metronome, int firstBar, int endBar, boolean countIn, List<MelodyNote> melody, Rhythm rhythm) {
         if (bpm < 40 || bpm > 240) throw new IllegalArgumentException("템포는 40–240 BPM입니다.");
         if (beatsPerBar != 3 && beatsPerBar != 4) throw new IllegalArgumentException("박자는 3/4 또는 4/4입니다.");
         if (firstBar < 0 || firstBar >= endBar || endBar > progression.bars.size())
@@ -64,8 +69,13 @@ public final class AudioRenderer {
                 hits.add(new Hit(start, Math.min(end - start, Math.round(framesPerBeat * .80)), new int[]{36 + chord.bass}, BASS));
             }
             for (int beat = 0; beat < beatsPerBar; beat++) {
-                long start = Math.round((startBeat + beat) * framesPerBeat);
-                hits.add(clickAt(start, beat == 0));
+                long start = beatFrame(startBeat + beat);
+                boolean backbeat = beat % 2 == 1;
+                if (rhythm.click == ClickPattern.EVERY_BEAT || backbeat) hits.add(clickAt(start, beat == 0));
+                if (rhythm.ride) {
+                    addRide(start);
+                    if (backbeat) addRide(beatFrame(rhythm.feel.time(startBeat + beat + .5)));
+                }
                 if (beat == 2) {
                     MusicTheory.Chord chord = bar.atBeat(beat, beatsPerBar);
                     double chordPosition = beat / chordBeats;
@@ -81,14 +91,18 @@ public final class AudioRenderer {
         int endBeat = endBar * beatsPerBar;
         for (MelodyNote note : melody) {
             if (note.beat < firstBeat || note.beat >= endBeat) continue;
-            long start = beatFrame(note.beat - firstBeat);
-            long end = beatFrame(Math.min(endBeat, note.beat + note.length) - firstBeat);
+            long start = beatFrame(rhythm.feel.time(note.beat - firstBeat));
+            long end = beatFrame(rhythm.feel.time(Math.min(endBeat, note.beat + note.length) - firstBeat));
             hits.add(new Hit(start, end - start, new int[]{note.midi}, MELODY));
         }
         hits.sort(Comparator.comparingLong(hit -> hit.start));
     }
 
     private long beatFrame(double beat) { return Math.round(beat * framesPerBeat); }
+
+    private void addRide(long start) {
+        hits.add(new Hit(start, Math.min(totalFrames - start, SAMPLE_RATE / 7), new int[]{96}, RIDE));
+    }
 
     private static Hit clickAt(long position, boolean accent) {
         return new Hit(position, SAMPLE_RATE / 28, new int[]{accent ? 91 : 84}, CLICK);
@@ -141,6 +155,7 @@ public final class AudioRenderer {
                         case PIANO -> .23 / Math.sqrt(hit.notes.length);
                         case BASS -> .24;
                         case MELODY -> .38;
+                        case RIDE -> .075;
                         default -> .15;
                     };
                     for (int note : hit.notes) voices.add(new Voice(note, hit.duration, volume, hit.type));
@@ -160,6 +175,33 @@ public final class AudioRenderer {
     }
 
     public long renderedFrames() { return frame; }
+
+    enum Feel {
+        STRAIGHT, SWING;
+
+        // Stretch each pair of written eighths around a fixed quarter-note pulse.
+        double time(double beat) {
+            if (this == STRAIGHT) return beat;
+            double whole = Math.floor(beat);
+            double part = beat - whole;
+            return whole + (part < .5 ? part * 4 / 3 : (1 + part * 2) / 3);
+        }
+    }
+
+    enum ClickPattern { EVERY_BEAT, BACKBEAT }
+
+    static final class Rhythm {
+        static final Rhythm BASIC = new Rhythm(Feel.STRAIGHT, ClickPattern.EVERY_BEAT, false);
+        final Feel feel;
+        final ClickPattern click;
+        final boolean ride;
+
+        Rhythm(Feel feel, ClickPattern click, boolean ride) {
+            this.feel = feel;
+            this.click = click;
+            this.ride = ride;
+        }
+    }
 
     static final class MelodyNote {
         final double beat, length;
@@ -189,20 +231,37 @@ public final class AudioRenderer {
         final int type;
         long age;
         double phase, level = 1;
+        int noise = 0x41c64e6d;
+        double previousNoise;
         Voice(int midi, long duration, double volume, int type) {
             this.duration = Math.max(1, duration);
             this.volume = volume;
             this.type = type;
             step = 440 * Math.pow(2, (midi - 69) / 12.0) * TABLE_SIZE / SAMPLE_RATE;
-            decay = Math.exp(-(type == CLICK ? 80 : type == BASS ? 3.2 : type == MELODY ? .9 : 1.25) / SAMPLE_RATE);
+            double damping = switch (type) {
+                case CLICK -> 80;
+                case RIDE -> 28;
+                case BASS -> 3.2;
+                case MELODY -> .9;
+                default -> 1.25;
+            };
+            decay = Math.exp(-damping / SAMPLE_RATE);
         }
         double next() {
             int index = (int) phase;
             double wave = SINE[index];
-            if (type == MELODY) wave += .18 * SINE[(index * 3) & (TABLE_SIZE - 1)];
+            if (type == RIDE) {
+                // A short high-passed noise burst with a quiet metallic partial.
+                noise ^= noise << 13;
+                noise ^= noise >>> 17;
+                noise ^= noise << 5;
+                double white = noise / 2147483648.0;
+                wave = .48 * (white - previousNoise) + .15 * wave;
+                previousNoise = white;
+            } else if (type == MELODY) wave += .18 * SINE[(index * 3) & (TABLE_SIZE - 1)];
             else if (type != CLICK) wave += (type == BASS ? .22 : .35) * SINE[(index * 2) & (TABLE_SIZE - 1)]
                     + .12 * SINE[(index * 3) & (TABLE_SIZE - 1)] + .035 * SINE[(index * 4) & (TABLE_SIZE - 1)];
-            double attack = Math.min(1, age / (SAMPLE_RATE * (type == CLICK ? .001 : .008)));
+            double attack = Math.min(1, age / (SAMPLE_RATE * (type == CLICK || type == RIDE ? .001 : .008)));
             double release = Math.min(1, (duration - age) / (SAMPLE_RATE * .025));
             double result = wave * volume * level * attack * release;
             phase += step;

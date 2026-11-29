@@ -11,6 +11,7 @@ public final class EngineTest {
         touchEditing();
         audioTimingAndSignal();
         lessonPlayback();
+        swingTimingAndBackbeat();
         System.out.println("PASS: " + checks + " engine checks");
     }
 
@@ -214,7 +215,7 @@ public final class EngineTest {
                 "second chord change uses the scheduled frame");
         check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
 
-        check(LessonCatalog.ALL.size() == 8, "eight lessons are available");
+        check(LessonCatalog.ALL.size() == 11, "eleven lessons are available");
         for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
             check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
             check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
@@ -222,14 +223,16 @@ public final class EngineTest {
                 LessonCatalog.Exercise exercise = lesson.exercises.get(variant);
                 MusicTheory.Progression chart = lesson.progressionFor(variant);
                 int bars = chart.bars.size();
-                short[] backing = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true, java.util.List.of()), 1024);
+                short[] backing = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true,
+                        java.util.List.of(), exercise.rhythm), 1024);
                 check(exercise.targets.size() == bars, "target hint provided for every lesson bar");
                 for (int bar = 0; bar < bars; bar++)
                     check(exercise.targets.get(bar).size() == chart.bars.get(bar).chords.size(), "hint provided for each chord change");
                 check(!exercise.melody.isEmpty(), "lesson has an example");
                 for (AudioRenderer.MelodyNote note : exercise.melody)
                     check(note.beat + note.length <= bars * 4, "example note fits within the lesson");
-                short[] demonstration = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true, exercise.melody), 513);
+                short[] demonstration = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true,
+                        exercise.melody, exercise.rhythm), 513);
                 check(!Arrays.equals(backing, demonstration), "example differs from its backing");
                 equal(Arrays.copyOf(backing, countIn), Arrays.copyOf(demonstration, countIn), "examples enter after the same count-in");
             }
@@ -244,6 +247,72 @@ public final class EngineTest {
             check(shifted.midi == source.midi + 5 && shifted.beat == source.beat && shifted.length == source.length,
                     "C-to-F transposition retains the phrase's rhythm");
         }
+    }
+
+    private static void swingTimingAndBackbeat() {
+        var rest = MusicTheory.parse("NC");
+        int bpm = 73;
+        double framesPerBeat = AudioRenderer.SAMPLE_RATE * 60.0 / bpm;
+        int straightOffbeat = (int) Math.round(.5 * framesPerBeat);
+        int swingOffbeat = (int) Math.round(2 * framesPerBeat / 3);
+        int thirdBeat = (int) Math.round(2 * framesPerBeat);
+        var swing = new AudioRenderer.Rhythm(AudioRenderer.Feel.SWING, AudioRenderer.ClickPattern.EVERY_BEAT, false);
+        var melody = java.util.List.of(
+                new AudioRenderer.MelodyNote(.5, .5, 76),
+                new AudioRenderer.MelodyNote(2, .5, 72));
+        short[] straight = render(new AudioRenderer(rest, bpm, 4, false, false, 0, 1, false, melody), 513);
+        short[] swung = render(new AudioRenderer(rest, bpm, 4, false, false, 0, 1, false, melody, swing), 1024);
+        check(straight.length == swung.length, "straight and swing have the same bar duration");
+        check(!isSilent(straight, straightOffbeat, straightOffbeat + 1024), "straight eighth enters at half a beat");
+        check(isSilent(swung, 0, swingOffbeat), "swung offbeat waits until two thirds of a beat");
+        check(!isSilent(swung, swingOffbeat, swingOffbeat + 1024), "swung eighth enters at the new position");
+        int beatTwo = (int) Math.round(framesPerBeat);
+        check(isSilent(swung, beatTwo, thirdBeat), "swung offbeat note still releases by the next pulse");
+        equal(Arrays.copyOfRange(straight, thirdBeat, thirdBeat + 1024),
+                Arrays.copyOfRange(swung, thirdBeat, thirdBeat + 1024), "quarter-note onsets stay fixed");
+
+        var chart = MusicTheory.parse("Dm7 G7 Cmaj7 | NC");
+        var straightHarmony = new AudioRenderer(chart, bpm, 4, false, false, 0, 2, true, java.util.List.of());
+        var swungHarmony = new AudioRenderer(chart, bpm, 4, false, false, 0, 2, true, java.util.List.of(), swing);
+        equal(render(straightHarmony, 1024), render(swungHarmony, 513),
+                "swing leaves count-in, harmony, and bass PCM at the original frames");
+        long chordChange = swungHarmony.countInFrames + Math.round((4.0 / 3) * framesPerBeat);
+        check(swungHarmony.chordIndexAt(chordChange - 1, 3) == 0 && swungHarmony.chordIndexAt(chordChange, 3) == 1,
+                "swing does not shift a fractional chord boundary");
+
+        var backbeat = new AudioRenderer.Rhythm(AudioRenderer.Feel.SWING, AudioRenderer.ClickPattern.BACKBEAT, false);
+        var click = new AudioRenderer(rest, bpm, 4, true, true, 0, 1, true, java.util.List.of(), backbeat);
+        int bar = (int) click.totalFrames;
+        int countIn = (int) click.countInFrames;
+        short[] clicks = new short[countIn + 2 * bar];
+        check(click.render(clicks, 0, clicks.length) == clicks.length, "backbeat loops the selected range");
+        for (int beat = 0; beat < 4; beat++) {
+            int offset = (int) Math.round(beat * framesPerBeat);
+            check(!isSilent(clicks, offset, offset + 1024), "count-in still clicks on all four beats");
+            check(isSilent(clicks, countIn + offset, countIn + offset + 1024) == (beat % 2 == 0),
+                    "after count-in only beats two and four click");
+        }
+        equal(Arrays.copyOfRange(clicks, countIn, countIn + bar),
+                Arrays.copyOfRange(clicks, countIn + bar, clicks.length), "backbeat repeats without another count-in");
+
+        var straightRide = new AudioRenderer.Rhythm(AudioRenderer.Feel.STRAIGHT, AudioRenderer.ClickPattern.EVERY_BEAT, true);
+        var swingRide = new AudioRenderer.Rhythm(AudioRenderer.Feel.SWING, AudioRenderer.ClickPattern.EVERY_BEAT, true);
+        short[] rideStraight = render(new AudioRenderer(rest, bpm, 4, false, false, 0, 1, false,
+                java.util.List.of(), straightRide), 1024);
+        short[] rideSwung = render(new AudioRenderer(rest, bpm, 4, false, false, 0, 1, false,
+                java.util.List.of(), swingRide), 1024);
+        int rideAtStraight = (int) Math.round(1.5 * framesPerBeat);
+        int rideAtSwing = (int) Math.round((1 + 2.0 / 3) * framesPerBeat);
+        check(!isSilent(rideStraight, rideAtStraight, rideAtStraight + 1024), "ride sounds on the straight offbeat");
+        check(isSilent(rideSwung, rideAtStraight, rideAtSwing), "ride waits for the same swung eighth as the melody");
+        check(!isSilent(rideSwung, rideAtSwing, rideAtSwing + 1024), "swung ride sounds with the delayed offbeat");
+
+        var comparison = LessonCatalog.find("swing-comparison");
+        check(comparison.exercises.get(0).melody.equals(comparison.exercises.get(1).melody),
+                "comparison uses exactly the same notes and written durations");
+        check(comparison.exercises.get(0).rhythm.feel == AudioRenderer.Feel.STRAIGHT
+                        && comparison.exercises.get(1).rhythm.feel == AudioRenderer.Feel.SWING,
+                "comparison changes feel");
     }
 
     private static boolean isSilent(short[] samples, int start, int end) {

@@ -49,14 +49,15 @@ public class LessonActivityTest {
         if (screen != null) screen.pause().stop().destroy();
     }
 
-    @Test public void opensAllEightLessonsFromTheEditor() {
+    @Test public void opensAllElevenLessonsFromTheEditor() {
         ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
         assertTrue(label(editor.get(), "레슨").performClick());
         Intent library = shadowOf(editor.get()).getNextStartedActivity();
         assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
         editor.pause().stop().destroy();
         screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
-        assertNotNull(label(screen.get(), "0 / 8개 완료"));
+        assertNotNull(label(screen.get(), "0 / 11개 완료"));
+        assertNotNull(label(screen.get(), "중급 · 9–11레슨"));
         int number = 1;
         for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
             press(number + ". " + entry.title);
@@ -115,7 +116,7 @@ public class LessonActivityTest {
         press("레슨 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 8개 완료"));
+        assertNotNull(label(screen.get(), "1 / 11개 완료"));
         close();
         open("one-note");
         assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
@@ -179,6 +180,48 @@ public class LessonActivityTest {
         assertFalse(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
         press("반주 구간 반복");
         assertTrue(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
+    }
+
+    @Test public void comparesStraightAndSwingAtTheSameTempo() {
+        open("swing-comparison");
+        assertNotNull(label(screen.get(), "리듬 · 스트레이트"));
+        assertNotNull(label(screen.get(), "76 BPM"));
+        press("바꿔 보기");
+        assertNotNull(label(screen.get(), "리듬 · 스윙 (2:1)"));
+        assertNotNull(label(screen.get(), "76 BPM"));
+        press("리듬 · 스윙 (2:1)");
+        choose(0);
+        assertNotNull(label(screen.get(), "리듬 · 스트레이트"));
+        assertNotNull(label(screen.get(), "76 BPM"));
+    }
+
+    @Test public void changesBackbeatAndRestoresCustomRhythmAfterRecreation() {
+        open("swing-backbeat");
+        assertNotNull(label(screen.get(), "클릭 · 매 박"));
+        press("바꿔 보기");
+        assertNotNull(label(screen.get(), "클릭 · 2·4박"));
+        press("리듬 · 스윙 (2:1)");
+        choose(0);
+        press("클릭 · 2·4박");
+        choose(0);
+        screen.recreate();
+        assertTrue(label(screen.get(), "바꿔 보기").isSelected());
+        assertNotNull(label(screen.get(), "리듬 · 스트레이트"));
+        assertNotNull(label(screen.get(), "클릭 · 매 박"));
+        press("클릭 · 매 박");
+        choose(1);
+        assertNotNull(label(screen.get(), "클릭 · 2·4박"));
+    }
+
+    @Test public void swingGuideTonesKeepsTheIIVIProgressionAndTargets() {
+        open("swing-guide-tones");
+        assertNotNull(label(screen.get(), "리듬 · 스윙 (2:1)"));
+        assertNotNull(label(screen.get(), "Dm7"));
+        press("바꿔 보기");
+        press("구간 · 1–4마디");
+        choose(7); // 3마디
+        assertNotNull(label(screen.get(), "Cmaj7"));
+        assertNotNull(label(screen.get(), "목표음  E · 3음"));
     }
 
     private void showPlaybackFrame(long frame) {
