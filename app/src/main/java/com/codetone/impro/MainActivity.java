@@ -165,6 +165,9 @@ public final class MainActivity extends Activity {
         TextView title = text("impro.", 26, TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button lessons = button("레슨", false);
+        lessons.setOnClickListener(view -> startActivity(new Intent(this, LessonActivity.class)));
+        titleRow.addView(lessons);
         content.addView(titleRow);
 
         LinearLayout now = column();
@@ -293,8 +296,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout presets = row();
         String[] names = {"ii–V–I", "팝 4마디", "블루스"};
-        String[] values = {"Dm7 | G7 | Cmaj7 | Cmaj7", DEFAULT,
-                "C7 | F7 | C7 | C7\nF7 | F7 | C7 | C7\nG7 | F7 | C7 | G7"};
+        String[] values = {"Dm7 | G7 | Cmaj7 | Cmaj7", DEFAULT, MusicTheory.C_BLUES};
         for (int i = 0; i < names.length; i++) {
             Button preset = button(names[i], false);
             String value = values[i];

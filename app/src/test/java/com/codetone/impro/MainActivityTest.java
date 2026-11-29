@@ -21,6 +21,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.DragEventBuilder;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
@@ -30,6 +31,7 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.LEGACY)
 public class MainActivityTest {
     private ActivityController<MainActivity> controller;
     private MainActivity activity;

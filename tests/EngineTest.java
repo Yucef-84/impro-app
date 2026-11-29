@@ -10,6 +10,7 @@ public final class EngineTest {
         progressionParsing();
         touchEditing();
         audioTimingAndSignal();
+        lessonPlayback();
         System.out.println("PASS: " + checks + " engine checks");
     }
 
@@ -166,8 +167,92 @@ public final class EngineTest {
         rejects(() -> new AudioRenderer(p, 96, 5, false, false), "invalid meter");
     }
 
+    private static void lessonPlayback() {
+        MusicTheory.Progression sheet = MusicTheory.parse("C | NC | G7");
+        var notes = java.util.List.of(
+                new AudioRenderer.MelodyNote(0, 2, 72),
+                new AudioRenderer.MelodyNote(5, .5, 77),
+                new AudioRenderer.MelodyNote(8, 2, 76));
+        int bpm = 240;
+        int beatFrames = AudioRenderer.SAMPLE_RATE / 4;
+        AudioRenderer example = new AudioRenderer(sheet, bpm, 4, false, false, 1, 2, true, notes);
+        short[] take = render(example, 317);
+        int countIn = (int) example.countInFrames;
+        check(countIn == beatFrames * 4 && take.length == countIn * 2, "count-in adds exactly one bar");
+        for (int beat = 0; beat < 4; beat++) {
+            check(example.beatAt(beat * beatFrames) == beat - 4, "count-in beat position");
+            check(!isSilent(take, beat * beatFrames, beat * beatFrames + 1500), "each count-in beat clicks");
+            check(isSilent(take, beat * beatFrames + 1600, (beat + 1) * beatFrames), "count-in contains only short clicks");
+        }
+        check(example.passAt(countIn - 1) == 0 && example.beatAt(countIn) == 0, "music begins after the count-in");
+        check(isSilent(take, countIn, countIn + beatFrames), "notes from before the selected range are excluded");
+        check(!isSilent(take, countIn + beatFrames, countIn + beatFrames + 2000), "example note is audible at selected offset");
+        check(isSilent(take, countIn + beatFrames * 2, take.length), "notes from after the selected range are excluded");
+        check(example.render(new short[1], 0, 1) == 0, "example plays the selected range once");
+        check(example.beatAt(take.length) == 3 && example.passAt(take.length) == 1, "example display does not wrap at its end");
+
+        AudioRenderer practice = new AudioRenderer(sheet, bpm, 4, true, false, 2, 3, true, java.util.List.of());
+        short[] looped = new short[countIn * 3];
+        check(practice.render(looped, 0, looped.length) == looped.length, "range continues beyond its first pass");
+        short[] lastBar = render(new AudioRenderer(MusicTheory.parse("G7"), bpm, 4, false, false), 1024);
+        equal(lastBar, Arrays.copyOfRange(looped, countIn, countIn * 2), "practice starts on the selected bar after the count-in");
+        equal(lastBar, Arrays.copyOfRange(looped, countIn * 2, countIn * 3), "loop repeats only the selected bar and does not count in again");
+        check(practice.beatAt(countIn * 2) == 0 && practice.passAt(countIn * 2) == 2, "display wraps on exact loop boundary");
+        AudioRenderer oddTempo = new AudioRenderer(sheet, 66, 4, true, true, 1, 3, true, notes);
+        long thirdClick = Math.round(2 * oddTempo.framesPerBeat);
+        check(oddTempo.beatAt(thirdClick - 1) == -3 && oddTempo.beatAt(thirdClick) == -2, "count-in display aligns at fractional sample boundaries");
+        rejects(() -> new AudioRenderer(sheet, bpm, 4, false, false, 2, 2, true, notes), "empty lesson range");
+
+        AudioRenderer split = new AudioRenderer(
+                MusicTheory.parse("C | Dm7 G7 Cmaj7 | NC"), 67, 4, true, false, 1, 2, true, java.util.List.of());
+        long firstChange = split.countInFrames + Math.round((4.0 / 3) * split.framesPerBeat);
+        long secondChange = split.countInFrames + Math.round((2 * (4.0 / 3)) * split.framesPerBeat);
+        check(split.chordIndexAt(split.countInFrames - 1, 3) == 0, "count-in previews first selected chord");
+        check(split.chordIndexAt(firstChange - 1, 3) == 0 && split.chordIndexAt(firstChange, 3) == 1,
+                "first chord change uses the scheduled frame even between beats");
+        check(split.chordIndexAt(secondChange - 1, 3) == 1 && split.chordIndexAt(secondChange, 3) == 2,
+                "second chord change uses the scheduled frame");
+        check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
+
+        check(LessonCatalog.ALL.size() == 8, "eight lessons are available");
+        for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
+            check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
+            check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
+            for (int variant = 0; variant < lesson.exercises.size(); variant++) {
+                LessonCatalog.Exercise exercise = lesson.exercises.get(variant);
+                MusicTheory.Progression chart = lesson.progressionFor(variant);
+                int bars = chart.bars.size();
+                short[] backing = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true, java.util.List.of()), 1024);
+                check(exercise.targets.size() == bars, "target hint provided for every lesson bar");
+                for (int bar = 0; bar < bars; bar++)
+                    check(exercise.targets.get(bar).size() == chart.bars.get(bar).chords.size(), "hint provided for each chord change");
+                check(!exercise.melody.isEmpty(), "lesson has an example");
+                for (AudioRenderer.MelodyNote note : exercise.melody)
+                    check(note.beat + note.length <= bars * 4, "example note fits within the lesson");
+                short[] demonstration = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true, exercise.melody), 513);
+                check(!Arrays.equals(backing, demonstration), "example differs from its backing");
+                equal(Arrays.copyOf(backing, countIn), Arrays.copyOf(demonstration, countIn), "examples enter after the same count-in");
+            }
+        }
+        LessonCatalog.Lesson ear = LessonCatalog.find("phrase-by-ear");
+        var original = ear.exercises.get(0).melody;
+        var transposed = ear.exercises.get(1).melody;
+        check(transposed.size() == original.size(), "transposed phrase has the same number of notes");
+        for (int i = 0; i < original.size(); i++) {
+            var source = original.get(i);
+            var shifted = transposed.get(i);
+            check(shifted.midi == source.midi + 5 && shifted.beat == source.beat && shifted.length == source.length,
+                    "C-to-F transposition retains the phrase's rhythm");
+        }
+    }
+
+    private static boolean isSilent(short[] samples, int start, int end) {
+        for (int i = start; i < end; i++) if (samples[i] != 0) return false;
+        return true;
+    }
+
     private static short[] render(AudioRenderer renderer, int blockSize) {
-        short[] all = new short[(int) renderer.totalFrames];
+        short[] all = new short[(int) (renderer.countInFrames + renderer.totalFrames)];
         int offset = 0;
         while (offset < all.length) {
             int n = renderer.render(all, offset, Math.min(blockSize, all.length - offset));

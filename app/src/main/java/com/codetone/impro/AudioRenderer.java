@@ -8,6 +8,7 @@ import java.util.List;
 public final class AudioRenderer {
     public static final int SAMPLE_RATE = 44100;
     private static final int TABLE_SIZE = 4096;
+    private static final int PIANO = 0, BASS = 1, CLICK = 2, MELODY = 3;
     private static final double[] SINE = new double[TABLE_SIZE];
     static {
         for (int i = 0; i < TABLE_SIZE; i++) SINE[i] = Math.sin(2 * Math.PI * i / TABLE_SIZE);
@@ -15,26 +16,42 @@ public final class AudioRenderer {
 
     public final double framesPerBeat;
     public final long totalFrames;
+    public final long countInFrames;
     public final int beatsPerBar;
     public volatile boolean looping;
     public volatile boolean metronome;
     private long frame;
     private int nextHit;
     private final List<Hit> hits = new ArrayList<>();
+    private final List<Hit> countInHits = new ArrayList<>();
     private final List<Voice> voices = new ArrayList<>();
 
     public AudioRenderer(MusicTheory.Progression progression, int bpm, int beatsPerBar, boolean looping, boolean metronome) {
+        this(progression, bpm, beatsPerBar, looping, metronome, 0, progression.bars.size(), false,
+                java.util.Collections.emptyList());
+    }
+
+    AudioRenderer(MusicTheory.Progression progression, int bpm, int beatsPerBar, boolean looping,
+            boolean metronome, int firstBar, int endBar, boolean countIn, List<MelodyNote> melody) {
         if (bpm < 40 || bpm > 240) throw new IllegalArgumentException("템포는 40–240 BPM입니다.");
         if (beatsPerBar != 3 && beatsPerBar != 4) throw new IllegalArgumentException("박자는 3/4 또는 4/4입니다.");
+        if (firstBar < 0 || firstBar >= endBar || endBar > progression.bars.size())
+            throw new IllegalArgumentException("재생할 마디 범위를 확인해 주세요.");
         this.beatsPerBar = beatsPerBar;
         this.looping = looping;
         this.metronome = metronome;
         framesPerBeat = SAMPLE_RATE * 60.0 / bpm;
-        totalFrames = Math.round(progression.bars.size() * beatsPerBar * framesPerBeat);
+        totalFrames = beatFrame((endBar - firstBar) * beatsPerBar);
+        countInFrames = countIn ? beatFrame(beatsPerBar) : 0;
+        if (countIn) {
+            for (int beat = 0; beat < beatsPerBar; beat++) {
+                countInHits.add(clickAt(beatFrame(beat), beat == 0));
+            }
+        }
         int[] previous = null;
-        for (int barIndex = 0; barIndex < progression.bars.size(); barIndex++) {
+        for (int barIndex = firstBar; barIndex < endBar; barIndex++) {
             MusicTheory.Bar bar = progression.bars.get(barIndex);
-            double startBeat = barIndex * beatsPerBar;
+            double startBeat = (barIndex - firstBar) * beatsPerBar;
             double chordBeats = (double) beatsPerBar / bar.chords.size();
             for (int chordIndex = 0; chordIndex < bar.chords.size(); chordIndex++) {
                 MusicTheory.Chord chord = bar.chords.get(chordIndex);
@@ -43,37 +60,89 @@ public final class AudioRenderer {
                 previous = voicing;
                 long start = Math.round((startBeat + chordIndex * chordBeats) * framesPerBeat);
                 long end = Math.round((startBeat + (chordIndex + 1) * chordBeats) * framesPerBeat);
-                hits.add(new Hit(start, end - start, voicing, 0));
-                hits.add(new Hit(start, Math.min(end - start, Math.round(framesPerBeat * .80)), new int[]{36 + chord.bass}, 1));
+                hits.add(new Hit(start, end - start, voicing, PIANO));
+                hits.add(new Hit(start, Math.min(end - start, Math.round(framesPerBeat * .80)), new int[]{36 + chord.bass}, BASS));
             }
             for (int beat = 0; beat < beatsPerBar; beat++) {
                 long start = Math.round((startBeat + beat) * framesPerBeat);
-                hits.add(new Hit(start, SAMPLE_RATE / 28, new int[]{beat == 0 ? 91 : 84}, 2));
+                hits.add(clickAt(start, beat == 0));
                 if (beat == 2) {
                     MusicTheory.Chord chord = bar.atBeat(beat, beatsPerBar);
                     double chordPosition = beat / chordBeats;
                     if (!chord.rest && Math.abs(chordPosition - Math.rint(chordPosition)) > .001) {
                         // Reinforce beat three only if a chord-change bass is not already there.
                         long chordEnd = Math.round((startBeat + (Math.floor(chordPosition) + 1) * chordBeats) * framesPerBeat);
-                        hits.add(new Hit(start, Math.min(chordEnd - start, Math.round(framesPerBeat * .8)), new int[]{36 + chord.bass}, 1));
+                        hits.add(new Hit(start, Math.min(chordEnd - start, Math.round(framesPerBeat * .8)), new int[]{36 + chord.bass}, BASS));
                     }
                 }
             }
         }
+        int firstBeat = firstBar * beatsPerBar;
+        int endBeat = endBar * beatsPerBar;
+        for (MelodyNote note : melody) {
+            if (note.beat < firstBeat || note.beat >= endBeat) continue;
+            long start = beatFrame(note.beat - firstBeat);
+            long end = beatFrame(Math.min(endBeat, note.beat + note.length) - firstBeat);
+            hits.add(new Hit(start, end - start, new int[]{note.midi}, MELODY));
+        }
         hits.sort(Comparator.comparingLong(hit -> hit.start));
+    }
+
+    private long beatFrame(double beat) { return Math.round(beat * framesPerBeat); }
+
+    private static Hit clickAt(long position, boolean accent) {
+        return new Hit(position, SAMPLE_RATE / 28, new int[]{accent ? 91 : 84}, CLICK);
+    }
+
+    // Negative beats count up to the first downbeat. After that, beats are relative to the selected range.
+    int beatAt(long playbackFrames) {
+        boolean countingIn = playbackFrames < countInFrames;
+        long position = countingIn ? playbackFrames : frameInMusic(playbackFrames);
+        int beat = (int) (position / framesPerBeat);
+        if (position >= beatFrame(beat + 1)) beat++;
+        return countingIn ? beat - beatsPerBar : beat;
+    }
+
+    int chordIndexAt(long playbackFrames, int chordCount) {
+        if (chordCount == 1 || playbackFrames < countInFrames) return 0;
+        int barStartBeat = beatAt(playbackFrames) / beatsPerBar * beatsPerBar;
+        long position = frameInMusic(playbackFrames);
+        double chordBeats = (double) beatsPerBar / chordCount;
+        for (int index = chordCount - 1; index > 0; index--) {
+            if (position >= beatFrame(barStartBeat + index * chordBeats)) return index;
+        }
+        return 0;
+    }
+
+    private long frameInMusic(long playbackFrames) {
+        long musicFrame = playbackFrames - countInFrames;
+        return looping ? musicFrame % totalFrames : Math.min(musicFrame, totalFrames - 1);
+    }
+
+    long passAt(long playbackFrames) {
+        if (playbackFrames < countInFrames) return 0;
+        return looping ? (playbackFrames - countInFrames) / totalFrames + 1 : 1;
     }
 
     public int render(short[] buffer, int offset, int count) {
         if (offset < 0 || count < 0 || offset + count > buffer.length) throw new IndexOutOfBoundsException();
         int produced = 0;
         while (produced < count) {
-            if (!looping && frame >= totalFrames) break;
-            long localFrame = frame % totalFrames;
+            long musicFrame = frame - countInFrames;
+            if (!looping && musicFrame >= totalFrames) break;
+            boolean countingIn = musicFrame < 0;
+            long localFrame = countingIn ? frame : musicFrame % totalFrames;
+            List<Hit> timeline = countingIn ? countInHits : hits;
             if (localFrame == 0) nextHit = 0;
-            while (nextHit < hits.size() && hits.get(nextHit).start <= localFrame) {
-                Hit hit = hits.get(nextHit++);
-                if (hit.type != 2 || metronome) {
-                    double volume = hit.type == 0 ? .23 / Math.sqrt(hit.notes.length) : hit.type == 1 ? .24 : .15;
+            while (nextHit < timeline.size() && timeline.get(nextHit).start <= localFrame) {
+                Hit hit = timeline.get(nextHit++);
+                if (hit.type != CLICK || countingIn || metronome) {
+                    double volume = switch (hit.type) {
+                        case PIANO -> .23 / Math.sqrt(hit.notes.length);
+                        case BASS -> .24;
+                        case MELODY -> .38;
+                        default -> .15;
+                    };
                     for (int note : hit.notes) voices.add(new Voice(note, hit.duration, volume, hit.type));
                 }
             }
@@ -91,6 +160,19 @@ public final class AudioRenderer {
     }
 
     public long renderedFrames() { return frame; }
+
+    static final class MelodyNote {
+        final double beat, length;
+        final int midi;
+
+        MelodyNote(double beat, double length, int midi) {
+            if (!Double.isFinite(beat) || beat < 0 || !Double.isFinite(length) || length <= 0 || midi < 0 || midi > 127)
+                throw new IllegalArgumentException("예시 음의 위치, 길이 또는 음높이가 잘못되었습니다.");
+            this.beat = beat;
+            this.length = length;
+            this.midi = midi;
+        }
+    }
 
     private static final class Hit {
         final long start, duration;
@@ -112,14 +194,15 @@ public final class AudioRenderer {
             this.volume = volume;
             this.type = type;
             step = 440 * Math.pow(2, (midi - 69) / 12.0) * TABLE_SIZE / SAMPLE_RATE;
-            decay = Math.exp(-(type == 2 ? 80 : type == 1 ? 3.2 : 1.25) / SAMPLE_RATE);
+            decay = Math.exp(-(type == CLICK ? 80 : type == BASS ? 3.2 : type == MELODY ? .9 : 1.25) / SAMPLE_RATE);
         }
         double next() {
             int index = (int) phase;
             double wave = SINE[index];
-            if (type != 2) wave += (type == 1 ? .22 : .35) * SINE[(index * 2) & (TABLE_SIZE - 1)]
+            if (type == MELODY) wave += .18 * SINE[(index * 3) & (TABLE_SIZE - 1)];
+            else if (type != CLICK) wave += (type == BASS ? .22 : .35) * SINE[(index * 2) & (TABLE_SIZE - 1)]
                     + .12 * SINE[(index * 3) & (TABLE_SIZE - 1)] + .035 * SINE[(index * 4) & (TABLE_SIZE - 1)];
-            double attack = Math.min(1, age / (SAMPLE_RATE * (type == 2 ? .001 : .008)));
+            double attack = Math.min(1, age / (SAMPLE_RATE * (type == CLICK ? .001 : .008)));
             double release = Math.min(1, (duration - age) / (SAMPLE_RATE * .025));
             double result = wave * volume * level * attack * release;
             phase += step;

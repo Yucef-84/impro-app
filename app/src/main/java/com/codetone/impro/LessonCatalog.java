@@ -1,0 +1,199 @@
+package com.codetone.impro;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/** Built-in exercises from one-note rhythm to a full blues chorus. */
+final class LessonCatalog {
+    static final int BEATS_PER_BAR = 4;
+    static final int BARS_PER_BLUES_SECTION = 4;
+    private static final AudioRenderer.MelodyNote[] LISTENING_PHRASE = {
+            note(.5, .5, 77), note(1, .5, 76), note(2, 1, 74),
+            note(4.5, .5, 77), note(5, .5, 74), note(6, 1, 71),
+            note(8, 2, 72)
+    };
+    static final List<Lesson> ALL = Collections.unmodifiableList(Arrays.asList(
+            new Lesson("one-note", "한 음으로 박자 타기",
+                    "같은 음으로 연주하는 박과 쉬는 박을 구분합니다.", 60, "Cmaj7",
+                    exercise("1박과 3박에만 한 음씩 연주하세요. 다른 박에는 소리를 내지 않고 박을 셉니다.",
+                            new String[]{"C · 1박과 3박"}, note(0, 1, 72), note(2, 1, 72)),
+                    exercise("이번에는 2박과 4박에 들어가세요. 첫 박을 쉬어도 숫자는 계속 셉니다.",
+                            new String[]{"C · 2박과 4박"}, note(1, 1, 72), note(3, 1, 72)),
+                    "각 리듬을 4마디씩 두 번 연주하면서, 쉬는 박에도 박자를 유지했나요?"),
+            new Lesson("question-answer", "두 음으로 질문과 대답",
+                    "한 마디씩 주고받으며 짧은 프레이즈를 만듭니다.", 60, "Cmaj7 | Cmaj7",
+                    exercise("첫 마디의 질문과 둘째 마디의 대답을 듣고 따라 하세요. 두 마디의 끝음에 귀를 기울입니다.",
+                            new String[]{"질문 · C → E", "대답 · E → C"},
+                            note(0, 1, 72), note(2, 1, 76), note(4, 1, 76), note(6, 1, 72)),
+                    exercise("질문을 그대로 두고, 대답이 들어오는 박을 바꿔 보세요. 예시는 대답을 2박에서 시작합니다.",
+                            new String[]{"질문 · C → E", "대답 · E → C"},
+                            note(0, 1, 72), note(2, 1, 76), note(5, 1, 76), note(7, 1, 72)),
+                    "질문과 대답을 두 번 이어 연주하고, 대답의 끝음이나 시작 박을 바꿨나요?"),
+            new Lesson("chord-targets", "코드가 바뀔 때 목표음 찾기",
+                    "다음 코드의 첫 박에 그 코드에 속하는 음으로 들어갑니다.", 64, "Cmaj7 | Am7 | Dm7 | G7",
+                    exercise("각 마디 첫 박에 코드의 루트음을 연주하세요. 나머지 박은 다음 코드를 듣고 준비합니다.",
+                            new String[]{"C · 루트", "A · 루트", "D · 루트", "G · 루트"},
+                            note(0, 2, 72), note(4, 2, 69), note(8, 2, 74), note(12, 2, 67)),
+                    exercise("이번에는 루트음 대신 각 코드의 3음을 첫 박에 연주합니다.",
+                            new String[]{"E · 3음", "C · 3음", "F · 3음", "B · 3음"},
+                            note(0, 2, 76), note(4, 2, 72), note(8, 2, 77), note(12, 2, 71)),
+                    "루트음과 3음으로 각각 두 바퀴를 돌며, 마디 첫 박에 맞춰 들어갔나요?"),
+            new Lesson("guide-tones", "ii–V–I를 가까운 음으로 연결하기",
+                    "Dm7의 3음과 G7의 7음을 이어 듣고 Cmaj7의 3음으로 해결합니다.", 66,
+                    "Dm7 | G7 | Cmaj7 | Cmaj7",
+                    exercise("첫 두 마디에서 같은 음을 연주하고, 셋째 마디 첫 박에 반음 내려가세요.",
+                            new String[]{"F · 3음", "F · 7음", "E · 3음", "E · 3음"},
+                            note(0, 3, 77), note(4, 3, 77), note(8, 3, 76), note(12, 3, 76)),
+                    exercise("마디 첫 박의 목표음을 유지하면서 중간에 짧은 음이나 쉼을 넣어 보세요.",
+                            new String[]{"F · 3음", "F · 7음", "E · 3음", "E · 3음"},
+                            note(0, 1, 77), note(2, .5, 74), note(4, 1, 77), note(6, .5, 74),
+                            note(8, 2, 76), note(12, 1, 76), note(14, 1, 72)),
+                    "목표음 힌트를 숨긴 뒤 두 바퀴를 연주하면서, G7에서 Cmaj7으로 갈 때 반음 내려갔나요?"),
+            new Lesson("half-bar-changes", "한 마디 안에서 코드 바꾸기",
+                    "첫 마디의 Dm7과 G7을 각각 2박씩 듣고 다음 마디의 Cmaj7으로 연결합니다.", 64,
+                    "Dm7 G7 | Cmaj7",
+                    exercise("첫 마디 1박과 3박, 다음 마디 1박에 한 음씩 연주하세요. 코드가 바뀌어도 박을 계속 셉니다.",
+                            new String[][]{{"C · 1박", "B · 3박"}, {"C · 1박"}},
+                            note(0, 2, 72), note(2, 2, 71), note(4, 2, 72)),
+                    exercise("첫 마디 3박에 같은 음을 한 번 더 연주하세요. 다음 마디 첫 박에 반음 내려갑니다.",
+                            new String[][]{{"F · 1박", "F · 3박"}, {"E · 1박"}},
+                            note(0, 1, 77), note(2, 1, 77), note(4, 2, 76)),
+                    "두 과제에서 첫 마디의 3박과 다음 마디의 1박을 놓치지 않고 두 바퀴 연주했나요?"),
+            new Lesson("blues-form", "12마디 블루스의 세 구간",
+                    "4마디씩 세 구간으로 듣고, 시작·전환·복귀 지점을 찾습니다.", 72, MusicTheory.C_BLUES,
+                    exercise("반주를 한 바퀴 듣고 1·5·9마디의 시작을 손뼉으로 짚으세요. 예시에서는 그 첫 박에만 음이 나옵니다.",
+                            new String[]{"첫 구간 시작 · C", "박을 세기", "박을 세기", "다음 구간 준비",
+                                    "둘째 구간 시작 · F", "박을 세기", "박을 세기", "다음 구간 준비",
+                                    "마지막 구간 시작 · G", "박을 세기", "박을 세기", "첫 마디로 돌아가기"},
+                            note(0, 1, 72), note(16, 1, 77), note(32, 1, 79)),
+                    exercise("첫 구간에 두세 음으로 질문을 만들고, 둘째 구간에서 반복하세요. 마지막 구간에서는 리듬이나 끝음을 바꿔 대답합니다.",
+                            new String[]{"질문 · C, E♭, G", "쉼", "질문을 한 번 더", "쉼",
+                                    "질문 반복 · C, E♭, G", "쉼", "질문을 한 번 더", "쉼",
+                                    "대답 · G, E♭, C", "쉼", "C로 마무리", "첫 마디로 돌아가기"},
+                            note(0, 1, 72), note(1, .5, 75), note(2, 1, 79),
+                            note(8, 1, 72), note(9, .5, 75), note(10, 1, 79),
+                            note(16, 1, 72), note(17, .5, 75), note(18, 1, 79),
+                            note(24, 1, 72), note(25, .5, 75), note(26, 1, 79),
+                            note(32, 1, 79), note(33.5, .5, 75), note(34, 1, 72), note(40, 2, 72)),
+                    "화면을 계속 보지 않고도 5·9마디를 짚고, 끝에서 다시 1마디로 돌아왔나요?"),
+            new Lesson("phrase-by-ear", "들은 프레이즈를 다른 키로",
+                    "짧은 예시를 듣고 리듬과 음을 따라 한 뒤 끝음이나 시작 박을 바꿔 봅니다.", 68,
+                    "Dm7 | G7 | Cmaj7 | Cmaj7",
+                    exercise("힌트를 숨기고 예시를 들으세요. 먼저 리듬을 손뼉으로 따라 하고, 다음에는 악기나 목소리로 음을 찾아봅니다.",
+                            new String[]{"F → E → D", "F → D → B", "C로 마무리", "한 마디 쉬기"}, LISTENING_PHRASE),
+                    inKey("Gm7 | C7 | Fmaj7 | Fmaj7",
+                            "같은 프레이즈를 F장조에서 듣고 따라 하세요. 익숙해지면 시작 박이나 마지막 음을 바꿔 봅니다.",
+                            new String[]{"B♭ → A → G", "B♭ → G → E", "F로 마무리", "한 마디 쉬기"},
+                            transpose(LISTENING_PHRASE, 5)),
+                    "C장조와 F장조에서 프레이즈를 흉내 낸 뒤, 시작 박이나 마지막 음을 바꿔 봤나요?"),
+            new Lesson("blues-chorus", "블루스 한 코러스 솔로",
+                    "12마디 동안 모티브를 반복하고 변형하며, 쉼을 넣고 한 코러스를 마칩니다.", 76, MusicTheory.C_BLUES, false,
+                    exercise("예시를 듣고 첫 4마디의 모티브를 따라 하세요. 둘째 구간에서는 끝음을 바꾸고, 마지막 구간에서는 쉼을 들으세요.",
+                            new String[]{"모티브 · C, E♭, G", "한 마디 쉬기", "모티브를 다시", "쉼",
+                                    "끝음 바꾸기 · A", "쉼", "원래 모티브", "쉼",
+                                    "G에서 대답 시작", "한 마디 쉬기", "C로 마무리", "다음 첫 마디 준비"},
+                            note(0, 1, 72), note(1.5, .5, 75), note(2, 1, 79),
+                            note(8, 1, 72), note(9.5, .5, 75), note(10, 1, 79),
+                            note(16, 1, 72), note(17.5, .5, 75), note(18, 1, 81),
+                            note(24, 1, 72), note(25.5, .5, 75), note(26, 1, 79),
+                            note(32, 1, 79), note(34, 1, 75), note(40, 2, 72), note(46, 1, 71)),
+                    exercise("전체 구간에서 힌트를 숨기고 자신만의 솔로를 연주하세요. 예시처럼 모티브를 한 번 바꾸고, 한 마디 이상은 의도적으로 쉽니다.",
+                            new String[]{"짧은 모티브 만들기", "쉼", "모티브를 다시", "다음 구간 준비",
+                                    "시작 박 바꾸기", "쉼", "짧게 대답하기", "한 마디 쉬기",
+                                    "마지막 구간 시작", "쉼", "끝음 정하기", "박을 유지하며 마치기"},
+                            note(.5, .5, 79), note(1, 1, 75), note(3, .5, 72),
+                            note(8.5, .5, 79), note(9, 1, 75), note(11, .5, 72), note(14, 1, 72),
+                            note(17, 1, 79), note(18, 1, 75), note(19.5, .5, 72), note(24, 2, 72),
+                            note(32, 1, 79), note(34, .5, 75), note(35, .5, 72), note(40, 2, 72)),
+                    "12마디 동안 박을 유지하고 모티브를 한 번 변형했나요? 한 마디 이상 쉬고, 다음 첫 마디가 어디인지 짚었나요?")
+    ));
+
+    private LessonCatalog() {}
+
+    static Lesson find(String id) {
+        for (Lesson lesson : ALL) if (lesson.id.equals(id)) return lesson;
+        return null;
+    }
+
+    private static AudioRenderer.MelodyNote note(double beat, double length, int midi) {
+        return new AudioRenderer.MelodyNote(beat, length, midi);
+    }
+
+    private static Exercise exercise(String instruction, String[] targets, AudioRenderer.MelodyNote... melody) {
+        return inKey(null, instruction, targets, melody);
+    }
+
+    private static Exercise inKey(String progression, String instruction, String[] targets, AudioRenderer.MelodyNote... melody) {
+        String[][] perBar = new String[targets.length][];
+        for (int i = 0; i < targets.length; i++) perBar[i] = new String[]{targets[i]};
+        return exercise(progression, instruction, perBar, melody);
+    }
+
+    private static Exercise exercise(String instruction, String[][] targets, AudioRenderer.MelodyNote... melody) {
+        return exercise(null, instruction, targets, melody);
+    }
+
+    private static Exercise exercise(String progression, String instruction, String[][] targets, AudioRenderer.MelodyNote... melody) {
+        List<List<String>> byBar = new ArrayList<>();
+        for (String[] bar : targets) byBar.add(Collections.unmodifiableList(Arrays.asList(bar)));
+        return new Exercise(instruction, progression == null ? null : MusicTheory.parse(progression),
+                Collections.unmodifiableList(byBar),
+                Collections.unmodifiableList(Arrays.asList(melody)));
+    }
+
+    private static AudioRenderer.MelodyNote[] transpose(AudioRenderer.MelodyNote[] phrase, int semitones) {
+        AudioRenderer.MelodyNote[] transposed = new AudioRenderer.MelodyNote[phrase.length];
+        for (int i = 0; i < phrase.length; i++) {
+            AudioRenderer.MelodyNote source = phrase[i];
+            transposed[i] = note(source.beat, source.length, source.midi + semitones);
+        }
+        return transposed;
+    }
+
+    static final class Lesson {
+        final String id, title, goal, completion;
+        final int bpm;
+        final boolean repeatByDefault;
+        final MusicTheory.Progression progression;
+        final List<Exercise> exercises;
+
+        Lesson(String id, String title, String goal, int bpm, String progression,
+                Exercise follow, Exercise vary, String completion) {
+            this(id, title, goal, bpm, progression, true, follow, vary, completion);
+        }
+
+        Lesson(String id, String title, String goal, int bpm, String progression, boolean repeatByDefault,
+                Exercise follow, Exercise vary, String completion) {
+            this.id = id;
+            this.title = title;
+            this.goal = goal;
+            this.bpm = bpm;
+            this.repeatByDefault = repeatByDefault;
+            this.progression = MusicTheory.parse(progression);
+            this.exercises = Collections.unmodifiableList(Arrays.asList(follow, vary));
+            this.completion = completion;
+        }
+
+        MusicTheory.Progression progressionFor(int exerciseIndex) {
+            MusicTheory.Progression alternative = exercises.get(exerciseIndex).progression;
+            return alternative == null ? progression : alternative;
+        }
+    }
+
+    static final class Exercise {
+        final String instruction;
+        final MusicTheory.Progression progression;
+        final List<List<String>> targets;
+        final List<AudioRenderer.MelodyNote> melody;
+
+        Exercise(String instruction, MusicTheory.Progression progression, List<List<String>> targets,
+                List<AudioRenderer.MelodyNote> melody) {
+            this.instruction = instruction;
+            this.progression = progression;
+            this.targets = targets;
+            this.melody = melody;
+        }
+    }
+}

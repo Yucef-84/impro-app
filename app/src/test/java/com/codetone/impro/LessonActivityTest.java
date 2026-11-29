@@ -1,0 +1,222 @@
+package com.codetone.impro;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.util.Collections;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 29)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.LEGACY)
+public class LessonActivityTest {
+    private ActivityController<LessonActivity> screen;
+    private SharedPreferences editorPreferences;
+
+    @Before public void resetProgress() {
+        Context app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("lessons", Context.MODE_PRIVATE).edit().clear().commit();
+        editorPreferences = app.getSharedPreferences("impro", Context.MODE_PRIVATE);
+        editorPreferences.edit().clear().putString("progression", "Fmaj7 | Am7").putInt("bpm", 103).commit();
+    }
+
+    @After public void close() {
+        if (screen != null) screen.pause().stop().destroy();
+    }
+
+    @Test public void opensAllEightLessonsFromTheEditor() {
+        ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
+        assertTrue(label(editor.get(), "레슨").performClick());
+        Intent library = shadowOf(editor.get()).getNextStartedActivity();
+        assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
+        editor.pause().stop().destroy();
+        screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
+        assertNotNull(label(screen.get(), "0 / 8개 완료"));
+        int number = 1;
+        for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
+            press(number + ". " + entry.title);
+            Intent detail = shadowOf(screen.get()).getNextStartedActivity();
+            assertEquals(entry.id, detail.getStringExtra(LessonActivity.EXTRA_LESSON));
+            number++;
+        }
+    }
+
+    @Test public void pickingARangeAndVariantUpdatesStartingChordAndTarget() {
+        open("chord-targets");
+        assertNotNull(label(screen.get(), "목표음  C · 루트"));
+        press("바꿔 보기");
+        assertNotNull(label(screen.get(), "목표음  E · 3음"));
+        press("구간 · 1–4마디");
+        choose(5); // 2–3마디
+        assertNotNull(label(screen.get(), "구간 · 2–3마디"));
+        assertNotNull(label(screen.get(), "2마디부터"));
+        assertNotNull(label(screen.get(), "Am7"));
+        assertNotNull(label(screen.get(), "목표음  C · 3음"));
+    }
+
+    @Test public void letsLearnersRevealChordTonesOrHideHints() {
+        open("guide-tones");
+        press("힌트 · 목표음");
+        choose(1);
+        assertEquals(View.VISIBLE, label(screen.get(), "구성음  D · F · A · C").getVisibility());
+        press("힌트 · 구성음");
+        choose(2);
+        assertEquals(View.GONE, label(screen.get(), "구성음  D · F · A · C").getVisibility());
+        press("힌트 · 숨김");
+        choose(0);
+        assertEquals(View.VISIBLE, label(screen.get(), "목표음  F · 3음").getVisibility());
+    }
+
+    @Test public void restoresPracticeControlsAfterRecreation() {
+        open("question-answer");
+        press("바꿔 보기");
+        press("구간 · 1–2마디");
+        choose(2);
+        press("+");
+        press("반주 구간 반복");
+        press("힌트 · 목표음");
+        choose(2);
+        screen.recreate();
+        assertTrue(label(screen.get(), "바꿔 보기").isSelected());
+        assertNotNull(label(screen.get(), "구간 · 2마디"));
+        assertNotNull(label(screen.get(), "64 BPM"));
+        assertNotNull(label(screen.get(), "힌트 · 숨김"));
+        assertFalse(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
+    }
+
+    @Test public void savesCompletionByLessonAndLeavesTheEditorDraftAlone() {
+        open("one-note");
+        assertFalse(label(screen.get(), "구간 · 1마디").isEnabled());
+        press("레슨 완료");
+        close();
+        open(null);
+        assertNotNull(label(screen.get(), "1 / 8개 완료"));
+        close();
+        open("one-note");
+        assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
+        close();
+        open("question-answer");
+        assertFalse(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
+        assertEquals("Fmaj7 | Am7", editorPreferences.getString("progression", ""));
+        assertEquals(103, editorPreferences.getInt("bpm", 0));
+    }
+
+    @Test public void switchesChordAndHintOnTheThirdBeatOfLessonFive() {
+        open("half-bar-changes");
+        assertNotNull(label(screen.get(), "Dm7"));
+        assertNotNull(label(screen.get(), "목표음  C · 1박"));
+        LessonCatalog.Lesson lesson = LessonCatalog.find("half-bar-changes");
+        AudioRenderer timeline = new AudioRenderer(lesson.progression, lesson.bpm, 4,
+                true, true, 0, 2, true, Collections.emptyList());
+        ReflectionHelpers.setField(screen.get(), "renderer", timeline);
+        long change = timeline.countInFrames + Math.round(2 * timeline.framesPerBeat);
+        showPlaybackFrame(change - 1);
+        assertNotNull(label(screen.get(), "Dm7"));
+        showPlaybackFrame(change);
+        assertNotNull(label(screen.get(), "1마디 · 3 / 4박"));
+        assertNotNull(label(screen.get(), "G7"));
+        assertNotNull(label(screen.get(), "목표음  B · 3박"));
+        press("힌트 · 목표음");
+        choose(1);
+        assertNotNull(label(screen.get(), "구성음  G · B · D · F"));
+    }
+
+    @Test public void offersQuickAndCustomRangesInTwelveBarLessons() {
+        open("blues-form");
+        press("구간 · 1–12마디");
+        choose(3); // 9–12마디
+        assertNotNull(label(screen.get(), "구간 · 9–12마디"));
+        assertNotNull(label(screen.get(), "3구간 · 9마디부터"));
+        assertNotNull(label(screen.get(), "G7"));
+        press("구간 · 9–12마디");
+        choose(4); // 직접 선택
+        choose(9); // 시작 10마디
+        choose(1); // 끝 11마디
+        assertNotNull(label(screen.get(), "구간 · 10–11마디"));
+        assertNotNull(label(screen.get(), "3구간 · 10마디부터"));
+        assertNotNull(label(screen.get(), "F7"));
+    }
+
+    @Test public void changesKeysWhenVaryingTheListeningPhrase() {
+        open("phrase-by-ear");
+        assertNotNull(label(screen.get(), "Dm7"));
+        assertNotNull(label(screen.get(), "목표음  F → E → D"));
+        press("바꿔 보기");
+        assertNotNull(label(screen.get(), "Gm7"));
+        assertNotNull(label(screen.get(), "목표음  B♭ → A → G"));
+        press("따라 하기");
+        assertNotNull(label(screen.get(), "Dm7"));
+    }
+
+    @Test public void finalLessonDefaultsToOneChorus() {
+        open("blues-chorus");
+        assertNotNull(label(screen.get(), "구간 · 1–12마디"));
+        assertFalse(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
+        press("반주 구간 반복");
+        assertTrue(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
+    }
+
+    private void showPlaybackFrame(long frame) {
+        ReflectionHelpers.callInstanceMethod(screen.get(), "showPlaybackPosition",
+                ReflectionHelpers.ClassParameter.from(long.class, frame));
+    }
+
+    private void open(String id) {
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), LessonActivity.class);
+        if (id != null) intent.putExtra(LessonActivity.EXTRA_LESSON, id);
+        screen = Robolectric.buildActivity(LessonActivity.class, intent).setup();
+    }
+
+    private void press(String text) {
+        TextView view = label(screen.get(), text);
+        assertNotNull("Missing view: " + text, view);
+        assertTrue("Disabled view: " + text, view.isEnabled());
+        view.performClick();
+    }
+
+    private static void choose(int index) {
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(dialog.getListView().performItemClick(null, index, index));
+    }
+
+    private static TextView label(Activity activity, String text) {
+        return label(activity.getWindow().getDecorView(), text);
+    }
+
+    private static TextView label(View view, String text) {
+        if (view instanceof TextView && text.contentEquals(((TextView) view).getText())) return (TextView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int index = 0; index < group.getChildCount(); index++) {
+                TextView found = label(group.getChildAt(index), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+}

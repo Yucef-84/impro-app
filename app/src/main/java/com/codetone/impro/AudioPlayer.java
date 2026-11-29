@@ -33,10 +33,14 @@ public final class AudioPlayer {
     }
 
     public void start(MusicTheory.Progression progression, int bpm, int beats, boolean loop, boolean click) {
+        start(new AudioRenderer(progression, bpm, beats, loop, click));
+    }
+
+    void start(AudioRenderer renderer) {
         stop();
         if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
             throw new IllegalStateException("다른 앱이 오디오를 사용 중입니다. 잠시 후 다시 재생해 주세요.");
-        Session session = new Session(new AudioRenderer(progression, bpm, beats, loop, click));
+        Session session = new Session(renderer);
         current = session;
         new Thread(() -> run(session), "impro-audio").start();
     }

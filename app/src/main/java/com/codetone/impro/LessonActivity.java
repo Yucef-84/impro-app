@@ -1,0 +1,531 @@
+package com.codetone.impro;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Lesson library and practice, with progress saved independently from the chord editor. */
+public final class LessonActivity extends Activity {
+    static final String EXTRA_LESSON = "lesson";
+    private static final int BG = Color.rgb(16, 21, 19);
+    private static final int PANEL = Color.rgb(29, 37, 32);
+    private static final int GREEN = Color.rgb(194, 238, 140);
+    private static final int TEXT = Color.rgb(238, 243, 235);
+    private static final int MUTED = Color.rgb(148, 166, 151);
+    private static final int INK = Color.rgb(26, 43, 23);
+    private static final int MIN_BPM = 40, MAX_BPM = 120;
+    private static final String[] HINT_MODES = {"목표음", "구성음", "숨김"};
+    private static final String READY = "재생 전 한 마디 카운트인";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<TextView> lessonStates = new ArrayList<>();
+    private final List<Button> sessionControls = new ArrayList<>();
+    private final Button[] exerciseButtons = new Button[2];
+    private SharedPreferences progress;
+    private LessonCatalog.Lesson lesson;
+    private AudioPlayer player;
+    private AudioRenderer renderer;
+    private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
+    private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
+    private Switch repeat;
+    private int exerciseIndex, bpm, firstBar, endBar, hintMode;
+    private int displayedBeat = Integer.MIN_VALUE, displayedBar = -1, displayedChord;
+    private long displayedPass;
+    private boolean example;
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            if (renderer != null && player.isPlaying()) {
+                showPlaybackPosition(player.playbackFrames());
+                handler.postDelayed(this, 30);
+            }
+        }
+    };
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { player.stop(); }
+    };
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        progress = getSharedPreferences("lessons", MODE_PRIVATE);
+        lesson = LessonCatalog.find(getIntent().getStringExtra(EXTRA_LESSON));
+        LinearLayout root = column();
+        root.setBackgroundColor(BG);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return insets;
+            });
+        } else root.setFitsSystemWindows(true);
+        setContentView(root);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(6), dp(16), dp(6));
+        Button back = button("‹ 뒤로", false);
+        back.setOnClickListener(view -> finish());
+        header.addView(back);
+        TextView title = text(lesson == null ? "즉흥연주 레슨" : "레슨 " + (LessonCatalog.ALL.indexOf(lesson) + 1), 18, TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setPadding(dp(14), 0, 0, 0);
+        header.addView(title);
+        root.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = column();
+        content.setPadding(dp(16), dp(8), dp(16), dp(16));
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (lesson == null) {
+            buildLibrary(content);
+            return;
+        }
+
+        bpm = state == null ? lesson.bpm : state.getInt("bpm", lesson.bpm);
+        exerciseIndex = state == null ? 0 : state.getInt("exercise");
+        int bars = chart().bars.size();
+        firstBar = state == null ? 0 : state.getInt("firstBar");
+        endBar = state == null ? bars : state.getInt("endBar", bars);
+        hintMode = state == null ? 0 : state.getInt("hint");
+        player = new AudioPlayer(this, this::playbackStopped);
+        buildPractice(root, content, state == null ? lesson.repeatByDefault : state.getBoolean("repeat", lesson.repeatByDefault));
+    }
+
+    private void buildLibrary(LinearLayout content) {
+        completedCount = text("", 14, GREEN);
+        add(content, completedCount, 0);
+        for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
+            LinearLayout card = column();
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            card.setBackground(surface(PANEL, 14));
+            Button open = button((LessonCatalog.ALL.indexOf(entry) + 1) + ". " + entry.title, false);
+            open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            open.setBackgroundColor(Color.TRANSPARENT);
+            open.setPadding(0, 0, 0, 0);
+            open.setTextSize(18);
+            open.setOnClickListener(view -> startActivity(new Intent(this, LessonActivity.class).putExtra(EXTRA_LESSON, entry.id)));
+            add(card, open, 0);
+            add(card, text(entry.goal, 14, MUTED), 2);
+            TextView state = text("", 13, GREEN);
+            lessonStates.add(state);
+            add(card, state, 8);
+            add(content, card, 10);
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (lesson != null) return;
+        int completed = 0;
+        for (int index = 0; index < LessonCatalog.ALL.size(); index++) {
+            boolean done = progress.getBoolean(LessonCatalog.ALL.get(index).id, false);
+            lessonStates.get(index).setText(done ? "완료" : "연습 전");
+            if (done) completed++;
+        }
+        completedCount.setText(completed + " / " + LessonCatalog.ALL.size() + "개 완료");
+    }
+
+    private void buildPractice(LinearLayout root, LinearLayout content, boolean looping) {
+        boolean compact = getResources().getConfiguration().screenHeightDp < 480;
+        TextView title = text(lesson.title, compact ? 20 : 24, TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        add(content, title, 0);
+        add(content, text(lesson.goal, 14, MUTED), 4);
+        add(content, pair(exerciseButtons[0] = button("따라 하기", false),
+                exerciseButtons[1] = button("바꿔 보기", false)), compact ? 8 : 12);
+        for (int index = 0; index < exerciseButtons.length; index++) {
+            final int selected = index;
+            exerciseButtons[index].setOnClickListener(view -> {
+                exerciseIndex = selected;
+                updateExercise();
+            });
+            sessionControls.add(exerciseButtons[index]);
+        }
+        instruction = text("", 15, TEXT);
+        add(content, instruction, 8);
+
+        LinearLayout cue = column();
+        cue.setPadding(dp(14), dp(compact ? 6 : 10), dp(14), dp(compact ? 6 : 10));
+        cue.setBackground(surface(GREEN, 16));
+        position = text("", 13, INK);
+        chord = text("", compact ? 25 : 30, INK);
+        chord.setTypeface(null, Typeface.BOLD);
+        hint = text("", 15, INK);
+        add(cue, position, 0);
+        add(cue, chord, 2);
+        add(cue, hint, 2);
+        add(content, cue, compact ? 6 : 12);
+        rangeButton = button("", false);
+        rangeButton.setOnClickListener(view -> chooseRange());
+        hintButton = button("", false);
+        hintButton.setOnClickListener(view -> chooseHint());
+        add(content, pair(rangeButton, hintButton), 8);
+
+        LinearLayout tempoRow = new LinearLayout(this);
+        tempoRow.setGravity(Gravity.CENTER_VERTICAL);
+        slower = button("−", false);
+        slower.setContentDescription("템포 4 BPM 낮추기");
+        slower.setOnClickListener(view -> changeTempo(-4));
+        faster = button("+", false);
+        faster.setContentDescription("템포 4 BPM 높이기");
+        faster.setOnClickListener(view -> changeTempo(4));
+        tempoLabel = text("", 16, TEXT);
+        tempoLabel.setGravity(Gravity.CENTER);
+        tempoRow.addView(slower, new LinearLayout.LayoutParams(dp(48), -2));
+        tempoRow.addView(tempoLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        tempoRow.addView(faster, new LinearLayout.LayoutParams(dp(48), -2));
+        add(content, tempoRow, 8);
+        repeat = new Switch(this);
+        repeat.setText("반주 구간 반복");
+        repeat.setTextColor(TEXT);
+        repeat.setMinHeight(dp(48));
+        repeat.setChecked(looping);
+        add(content, repeat, 2);
+        sessionControls.add(repeat);
+
+        add(content, text(lesson.completion, 14, MUTED), 14);
+        CheckBox done = new CheckBox(this);
+        done.setText("레슨 완료");
+        done.setTextColor(TEXT);
+        done.setTextSize(16);
+        done.setMinHeight(dp(48));
+        done.setChecked(progress.getBoolean(lesson.id, false));
+        done.setOnCheckedChangeListener((view, checked) -> progress.edit().putBoolean(lesson.id, checked).apply());
+        add(content, done, 0);
+
+        LinearLayout transport = column();
+        transport.setBackground(surface(PANEL, 0));
+        transport.setPadding(dp(16), dp(8), dp(16), dp(10));
+        status = text(READY, 13, MUTED);
+        add(transport, status, 0);
+        exampleButton = button("예시 듣기", false);
+        exampleButton.setOnClickListener(view -> togglePlayback(true));
+        practiceButton = button("반주에 맞춰 연주", true);
+        practiceButton.setOnClickListener(view -> togglePlayback(false));
+        add(transport, pair(exampleButton, practiceButton), 6);
+        root.addView(transport);
+
+        updateExercise();
+        changeTempo(0);
+    }
+
+    private void updateExercise() {
+        for (int index = 0; index < exerciseButtons.length; index++) {
+            Button button = exerciseButtons[index];
+            button.setSelected(index == exerciseIndex);
+            style(button, index == exerciseIndex);
+        }
+        instruction.setText(lesson.exercises.get(exerciseIndex).instruction);
+        displayedBar = -1;
+        int bars = chart().bars.size();
+        setRange(Math.min(firstBar, bars - 1), Math.min(endBar, bars));
+        updateControls();
+    }
+
+    private void chooseRange() {
+        int size = chart().bars.size();
+        if (size > LessonCatalog.BARS_PER_BLUES_SECTION) {
+            chooseGroupedRange(size);
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        List<int[]> ranges = new ArrayList<>();
+        int selected = 0;
+        for (int start = 0; start < size; start++) {
+            for (int end = start + 1; end <= size; end++) {
+                if (firstBar == start && endBar == end) selected = ranges.size();
+                ranges.add(new int[]{start, end});
+                labels.add(rangeLabel(start, end));
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("연습할 마디")
+                .setSingleChoiceItems(labels.toArray(new String[0]), selected, (dialog, which) -> {
+                    setRange(ranges.get(which)[0], ranges.get(which)[1]);
+                    dialog.dismiss();
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void chooseGroupedRange(int size) {
+        int groupSize = LessonCatalog.BARS_PER_BLUES_SECTION;
+        List<String> labels = new ArrayList<>();
+        labels.add("전체 · " + rangeLabel(0, size));
+        for (int start = 0; start < size; start += groupSize) {
+            labels.add(rangeLabel(start, Math.min(size, start + groupSize)));
+        }
+        int custom = labels.size();
+        labels.add("직접 선택");
+        new AlertDialog.Builder(this).setTitle("연습할 마디")
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    if (which == custom) chooseCustomRange(size);
+                    else if (which == 0) setRange(0, size);
+                    else {
+                        int start = (which - 1) * groupSize;
+                        setRange(start, Math.min(size, start + groupSize));
+                    }
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void chooseCustomRange(int size) {
+        new AlertDialog.Builder(this).setTitle("시작 마디")
+                .setItems(barLabels(0, size), (dialog, start) -> new AlertDialog.Builder(this)
+                        .setTitle("끝 마디")
+                        .setItems(barLabels(start, size), (endDialog, offset) -> setRange(start, start + offset + 1))
+                        .setNegativeButton("취소", null).show())
+                .setNegativeButton("취소", null).show();
+    }
+
+    private static String[] barLabels(int first, int last) {
+        String[] labels = new String[last - first];
+        for (int i = 0; i < labels.length; i++) labels[i] = rangeLabel(first + i, first + i + 1);
+        return labels;
+    }
+
+    private void setRange(int first, int end) {
+        firstBar = first;
+        endBar = Math.max(first + 1, end);
+        rangeButton.setText("구간 · " + rangeLabel(firstBar, endBar));
+        showReadyPosition();
+        status.setText(READY);
+    }
+
+    private static String rangeLabel(int first, int end) {
+        return (first + 1 == end ? Integer.toString(end) : (first + 1) + "–" + end) + "마디";
+    }
+
+    private void chooseHint() {
+        new AlertDialog.Builder(this).setTitle("연주 힌트")
+                .setSingleChoiceItems(HINT_MODES, hintMode, (dialog, which) -> {
+                    hintMode = which;
+                    updateHint();
+                    dialog.dismiss();
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void updateHint() {
+        hintButton.setText("힌트 · " + HINT_MODES[hintMode]);
+        hint.setVisibility(hintMode == 2 ? View.GONE : View.VISIBLE);
+        if (hintMode == 0) {
+            String label = chart().bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION ? "연주 힌트  " : "목표음  ";
+            hint.setText(label + lesson.exercises.get(exerciseIndex).targets.get(displayedBar).get(displayedChord));
+        } else if (hintMode == 1) {
+            hint.setText("구성음  " + chart().bars.get(displayedBar).chords.get(displayedChord).toneNames());
+        }
+    }
+
+    private MusicTheory.Progression chart() { return lesson.progressionFor(exerciseIndex); }
+
+    private void changeTempo(int delta) {
+        bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, bpm + delta));
+        tempoLabel.setText(bpm + " BPM");
+        updateControls();
+    }
+
+    private void togglePlayback(boolean withExample) {
+        if (renderer != null) {
+            player.stop();
+            return;
+        }
+        LessonCatalog.Exercise exercise = lesson.exercises.get(exerciseIndex);
+        AudioRenderer session = new AudioRenderer(chart(), bpm, LessonCatalog.BEATS_PER_BAR,
+                !withExample && repeat.isChecked(), true, firstBar, endBar, true,
+                withExample ? exercise.melody : Collections.emptyList());
+        try {
+            player.start(session);
+        } catch (IllegalStateException error) {
+            status.setText(error.getMessage());
+            return;
+        }
+        renderer = session;
+        example = withExample;
+        displayedBeat = Integer.MIN_VALUE;
+        displayedPass = -1;
+        updateControls();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showPlaybackPosition(0);
+        handler.post(ticker);
+    }
+
+    private void showPlaybackPosition(long frames) {
+        int beat = renderer.beatAt(frames);
+        long pass = renderer.passAt(frames);
+        int beatsPerBar = LessonCatalog.BEATS_PER_BAR;
+        int bar = firstBar + Math.max(0, beat) / beatsPerBar;
+        int chordCount = chart().bars.get(bar).chords.size();
+        showCue(bar, renderer.chordIndexAt(frames, chordCount));
+        if (displayedBeat == beat && displayedPass == pass) return;
+        displayedBeat = beat;
+        displayedPass = pass;
+        if (beat < 0) {
+            position.setText((beatsPerBar + beat + 1) + " / " + beatsPerBar + "박");
+            status.setText("카운트인 · " + (beatsPerBar + beat + 1) + " / " + beatsPerBar);
+        } else {
+            position.setText(sectionPrefix(bar) + (bar + 1) + "마디 · " + (beat % beatsPerBar + 1) + " / " + beatsPerBar + "박");
+            status.setText(example ? "예시 재생 중" : "반주 재생 중 · " + pass + "회차");
+        }
+    }
+
+    private void showCue(int bar, int chordIndex) {
+        if (displayedBar == bar && displayedChord == chordIndex) return;
+        displayedBar = bar;
+        displayedChord = chordIndex;
+        chord.setText(chart().bars.get(bar).chords.get(chordIndex).symbol);
+        updateHint();
+    }
+
+    private String sectionPrefix(int bar) {
+        int groupSize = LessonCatalog.BARS_PER_BLUES_SECTION;
+        return chart().bars.size() > groupSize ? (bar / groupSize + 1) + "구간 · " : "";
+    }
+
+    private void showReadyPosition() {
+        position.setText(sectionPrefix(firstBar) + (firstBar + 1) + "마디부터");
+        showCue(firstBar, 0);
+    }
+
+    private void playbackStopped(boolean completed, String error) {
+        renderer = null;
+        handler.removeCallbacks(ticker);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showReadyPosition();
+        updateControls();
+        if (error != null) status.setText(error);
+        else if (!completed) status.setText(READY);
+        else status.setText(example ? "예시를 다 들었어요. 이제 반주에 맞춰 연주해 보세요." : "반주가 끝났어요.");
+    }
+
+    private void updateControls() {
+        boolean playing = renderer != null;
+        for (View control : sessionControls) enabled(control, !playing);
+        enabled(rangeButton, !playing && chart().bars.size() > 1);
+        enabled(slower, !playing && bpm > MIN_BPM);
+        enabled(faster, !playing && bpm < MAX_BPM);
+        enabled(exampleButton, !playing || example);
+        enabled(practiceButton, !playing || !example);
+        style(exampleButton, playing && example);
+        style(practiceButton, !playing || !example);
+        exampleButton.setText(playing && example ? "예시 정지" : "예시 듣기");
+        practiceButton.setText(playing && !example ? "반주 정지" : "반주에 맞춰 연주");
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (lesson == null) return;
+        state.putInt("bpm", bpm);
+        state.putInt("firstBar", firstBar);
+        state.putInt("endBar", endBar);
+        state.putInt("exercise", exerciseIndex);
+        state.putInt("hint", hintMode);
+        state.putBoolean("repeat", repeat.isChecked());
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (player == null) return;
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(noisyReceiver, filter);
+    }
+
+    @Override protected void onPause() {
+        if (player != null) player.stop();
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        if (player != null) unregisterReceiver(noisyReceiver);
+        super.onStop();
+    }
+
+    private void enabled(View control, boolean enabled) {
+        control.setEnabled(enabled);
+        control.setAlpha(enabled ? 1f : .45f);
+    }
+
+    private LinearLayout column() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        return column;
+    }
+
+    private LinearLayout pair(View first, View second) {
+        LinearLayout row = new LinearLayout(this);
+        row.addView(first, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1);
+        right.leftMargin = dp(8);
+        row.addView(second, right);
+        return row;
+    }
+
+    private TextView text(String value, int sp, int color) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextColor(color);
+        view.setTextSize(sp);
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private Button button(String title, boolean primary) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(title);
+        button.setTextSize(14);
+        button.setPadding(dp(8), 0, dp(8), 0);
+        button.setMinimumHeight(dp(48));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        style(button, primary);
+        return button;
+    }
+
+    private void style(Button button, boolean primary) {
+        GradientDrawable background = surface(primary ? GREEN : PANEL, 12);
+        if (!primary) background.setStroke(dp(1), Color.rgb(61, 77, 64));
+        button.setBackground(background);
+        button.setTextColor(primary ? INK : TEXT);
+    }
+
+    private GradientDrawable surface(int fill, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private void add(LinearLayout parent, View child, int top) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(top);
+        parent.addView(child, params);
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+}
