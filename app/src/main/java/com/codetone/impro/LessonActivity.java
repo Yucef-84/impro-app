@@ -1,5 +1,6 @@
 package com.codetone.impro;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
@@ -7,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -26,6 +28,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -42,6 +46,7 @@ public final class LessonActivity extends Activity {
     private static final int MUTED = Color.rgb(148, 166, 151);
     private static final int INK = Color.rgb(26, 43, 23);
     private static final int MIN_BPM = 40, MAX_BPM = 120;
+    private static final int RECORD_AUDIO_REQUEST = 1;
     private static final String[] HINT_MODES = {"목표음", "구성음", "숨김"};
     private static final String READY = "재생 전 한 마디 카운트인";
 
@@ -54,12 +59,15 @@ public final class LessonActivity extends Activity {
     private LessonCatalog.Lesson lesson;
     private AudioPlayer player;
     private AudioRenderer renderer;
+    private LoopingPractice loopingPractice;
+    private LoopingPractice.Segment queuedTempo;
+    private ChorusRecorder recorder;
     private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
     private TextView keyProgression, keyCompletionSummary;
-    private LinearLayout timedHints;
+    private LinearLayout timedHints, practiceButtons, recordingButtons;
     private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
-    private Button feelButton, clickButton, keyButton;
-    private CheckBox completionCheck;
+    private Button feelButton, clickButton, keyButton, recordButton, reviewButton;
+    private CheckBox completionCheck, tempoCheck;
     private Switch repeat;
     private int exerciseIndex, bpm, firstBar, endBar, hintMode;
     private LessonCatalog.PracticeKey practiceKey = LessonCatalog.PracticeKey.C;
@@ -67,7 +75,8 @@ public final class LessonActivity extends Activity {
     private AudioRenderer.ClickPattern clickPattern;
     private int displayedBeat = Integer.MIN_VALUE, displayedBar = -1, displayedChord;
     private long displayedPass;
-    private boolean example;
+    private enum Mode { IDLE, EXAMPLE, PRACTICE, RECORD, REVIEW }
+    private Mode mode = Mode.IDLE;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             if (renderer != null && player.isPlaying()) {
@@ -313,11 +322,24 @@ public final class LessonActivity extends Activity {
         }
         status = text(READY, 13, MUTED);
         add(transport, status, timedHints == null ? 0 : 6);
+        tempoCheck = new CheckBox(this);
+        tempoCheck.setTextColor(TEXT);
+        tempoCheck.setTextSize(14);
+        tempoCheck.setMinHeight(dp(48));
+        tempoCheck.setOnClickListener(view -> queueTempoIncrease());
+        add(transport, tempoCheck, 0);
         exampleButton = button("예시 듣기", false);
-        exampleButton.setOnClickListener(view -> togglePlayback(true));
+        exampleButton.setOnClickListener(view -> togglePlayback(Mode.EXAMPLE));
         practiceButton = button("반주에 맞춰 연주", true);
-        practiceButton.setOnClickListener(view -> togglePlayback(false));
-        add(transport, pair(exampleButton, practiceButton), 6);
+        practiceButton.setOnClickListener(view -> togglePlayback(Mode.PRACTICE));
+        practiceButtons = pair(exampleButton, practiceButton);
+        add(transport, practiceButtons, 6);
+        recordButton = button(getString(R.string.lesson_record_chorus), false);
+        recordButton.setOnClickListener(view -> toggleRecording());
+        reviewButton = button(getString(R.string.lesson_review_take), false);
+        reviewButton.setOnClickListener(view -> toggleReview());
+        recordingButtons = pair(recordButton, reviewButton);
+        add(transport, recordingButtons, 6);
         root.addView(transport);
 
         updateExercise();
@@ -420,10 +442,14 @@ public final class LessonActivity extends Activity {
     private void setRange(int first, int end) {
         firstBar = first;
         endBar = Math.max(first + 1, end);
-        rangeButton.setText("구간 · " + rangeLabel(firstBar, endBar));
-        updateNoteCardRange();
+        showRange(firstBar, endBar);
         showReadyPosition();
         status.setText(READY);
+    }
+
+    private void showRange(int first, int end) {
+        rangeButton.setText("구간 · " + rangeLabel(first, end));
+        updateNoteCardRange(first, end);
     }
 
     private static String rangeLabel(int first, int end) {
@@ -485,12 +511,12 @@ public final class LessonActivity extends Activity {
         }
     }
 
-    private void updateNoteCardRange() {
+    private void updateNoteCardRange(int first, int end) {
         boolean firstVisible = true;
         for (int index = 0; index < noteCards.size(); index++) {
             TextView card = noteCards.get(index);
             int bar = exercise().cues.get(index).bar();
-            boolean inRange = bar >= firstBar && bar < endBar;
+            boolean inRange = bar >= first && bar < end;
             card.setVisibility(inRange ? View.VISIBLE : View.GONE);
             if (inRange) {
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) card.getLayoutParams();
@@ -501,10 +527,10 @@ public final class LessonActivity extends Activity {
         }
     }
 
-    private void updateActiveNoteCards(long frames) {
+    private void updateActiveNoteCards(AudioRenderer timeline, long frames) {
         for (int index = 0; index < noteCards.size(); index++) {
             TextView card = noteCards.get(index);
-            boolean active = renderer != null && renderer.isNoteActive(exercise().cues.get(index).note, frames);
+            boolean active = timeline != null && timeline.isNoteActive(exercise().cues.get(index).note, frames);
             if (card.isSelected() == active) continue;
             card.setSelected(active);
             card.setTextColor(active ? INK : TEXT);
@@ -549,53 +575,154 @@ public final class LessonActivity extends Activity {
 
     private void changeTempo(int delta) {
         bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, bpm + delta));
-        tempoLabel.setText(bpm + " BPM");
+        tempoLabel.setText(getString(R.string.lesson_tempo, bpm));
         updateControls();
     }
 
-    private void togglePlayback(boolean withExample) {
-        if (renderer != null) {
+    private void queueTempoIncrease() {
+        if (loopingPractice != null && queuedTempo == null) queuedTempo = loopingPractice.queueIncrease(MAX_BPM);
+        updateTempoCheck();
+    }
+
+    private void updateTempoCheck() {
+        tempoCheck.setVisibility(loopingPractice == null ? View.GONE : View.VISIBLE);
+        tempoCheck.setChecked(queuedTempo != null);
+        if (queuedTempo != null) {
+            tempoCheck.setText(getString(R.string.lesson_queued_tempo, queuedTempo.firstPass, queuedTempo.bpm));
+        } else if (bpm + LoopingPractice.TEMPO_STEP > MAX_BPM) {
+            tempoCheck.setText(R.string.lesson_tempo_limit);
+        } else {
+            tempoCheck.setText(R.string.lesson_raise_tempo);
+        }
+        enabled(tempoCheck, loopingPractice != null && displayedPass > 0 && queuedTempo == null
+                && bpm + LoopingPractice.TEMPO_STEP <= MAX_BPM);
+    }
+
+    private void togglePlayback(Mode requested) {
+        if (mode == requested) {
             player.stop();
             return;
         }
+        if (mode != Mode.IDLE || recorder != null) return;
+        boolean recording = requested == Mode.RECORD;
+        MusicTheory.Progression progression = chart();
+        int from = recording ? 0 : firstBar;
+        int to = recording ? progression.bars.size() : endBar;
         LessonCatalog.Exercise exercise = exercise();
         AudioRenderer.Rhythm rhythm = new AudioRenderer.Rhythm(feel, clickPattern, exercise.rhythm.ride);
-        AudioRenderer session = new AudioRenderer(chart(), bpm, LessonCatalog.BEATS_PER_BAR,
-                !withExample && repeat.isChecked(), true, firstBar, endBar, true,
-                withExample ? exercise.melody : Collections.emptyList(), rhythm);
+        boolean looping = requested == Mode.PRACTICE && repeat.isChecked();
+        AudioRenderer session = new AudioRenderer(progression, bpm, LessonCatalog.BEATS_PER_BAR,
+                looping, true, from, to, true,
+                requested == Mode.EXAMPLE ? exercise.melody : Collections.emptyList(), rhythm);
+        LoopingPractice practice = looping ? new LoopingPractice(bpm, session,
+                fasterBpm -> new AudioRenderer(progression, fasterBpm, LessonCatalog.BEATS_PER_BAR,
+                        true, true, from, to, false, Collections.emptyList(), rhythm)) : null;
         try {
-            player.start(session);
-        } catch (IllegalStateException error) {
-            status.setText(error.getMessage());
+            if (recording) recorder = ChorusRecorder.start(this, takeFile(), session, this::recordingFinished);
+            if (practice == null) player.start(session);
+            else player.start(practice::render);
+        } catch (IOException | RuntimeException error) {
+            if (recorder != null) recorder.cancel();
+            updateControls();
+            status.setText(recording ? getString(R.string.lesson_record_start_failed) : error.getMessage());
             return;
         }
         renderer = session;
-        example = withExample;
+        loopingPractice = practice;
+        mode = requested;
         displayedBeat = Integer.MIN_VALUE;
         displayedPass = -1;
+        if (recording) showRange(from, to);
         updateControls();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         showPlaybackPosition(0);
         handler.post(ticker);
     }
 
+    private File takeFile() {
+        String key = lesson.keys.isEmpty() ? (exercise().progression == null ? "" : "-alternate") : "-" + practiceKey.name();
+        return new File(getFilesDir(), "recordings/" + lesson.id + key + ".wav");
+    }
+
+    private void toggleRecording() {
+        if (mode == Mode.RECORD) {
+            player.stop();
+        } else if (mode == Mode.IDLE && recorder == null) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, RECORD_AUDIO_REQUEST);
+            } else togglePlayback(Mode.RECORD);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != RECORD_AUDIO_REQUEST || status == null || isFinishing() || isDestroyed()) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) togglePlayback(Mode.RECORD);
+        else status.setText(R.string.lesson_microphone_needed);
+    }
+
+    private void toggleReview() {
+        if (mode == Mode.REVIEW) {
+            player.stop();
+        } else if (mode == Mode.IDLE && recorder == null && takeFile().isFile()) {
+            try {
+                player.start(new WaveTake(takeFile()));
+                mode = Mode.REVIEW;
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                status.setText(R.string.lesson_review_playing);
+                updateControls();
+            } catch (IllegalStateException error) {
+                status.setText(error.getMessage());
+            }
+        }
+    }
+
+    private void recordingFinished(ChorusRecorder capture, boolean saved, String error) {
+        if (recorder != capture) return;
+        recorder = null;
+        if (mode == Mode.RECORD) player.stop();
+        if (isDestroyed()) return;
+        updateControls();
+        if (saved) status.setText(R.string.lesson_record_saved);
+        else if (error != null) status.setText(error);
+    }
+
     private void showPlaybackPosition(long frames) {
-        int beat = renderer.beatAt(frames);
-        long pass = renderer.passAt(frames);
+        AudioRenderer timeline = renderer;
+        long localFrame = frames;
+        long firstPass = 1;
+        if (loopingPractice != null) {
+            LoopingPractice.Segment segment = loopingPractice.segmentAt(frames);
+            timeline = segment.renderer;
+            localFrame = frames - segment.startFrame;
+            firstPass = segment.firstPass;
+            if (queuedTempo != null && segment == queuedTempo) {
+                queuedTempo = null;
+                changeTempo(segment.bpm - bpm);
+            }
+        }
+        int beat = timeline.beatAt(localFrame);
+        long pass = beat < 0 ? 0 : firstPass + timeline.passAt(localFrame) - 1;
         int beatsPerBar = LessonCatalog.BEATS_PER_BAR;
-        int bar = firstBar + Math.max(0, beat) / beatsPerBar;
+        int bar = (mode == Mode.RECORD ? 0 : firstBar) + Math.max(0, beat) / beatsPerBar;
         int chordCount = chart().bars.get(bar).chords.size();
-        showCue(bar, renderer.chordIndexAt(frames, chordCount));
-        updateActiveNoteCards(frames);
+        showCue(bar, timeline.chordIndexAt(localFrame, chordCount));
+        updateActiveNoteCards(timeline, localFrame);
+        if (mode == Mode.RECORD && beat >= 0 && recorder.needsAlignment()) {
+            recorder.alignToDownbeat(player.timeOfFrame(timeline.countInFrames));
+        }
         if (displayedBeat == beat && displayedPass == pass) return;
+        boolean firstDownbeat = displayedPass <= 0 && pass > 0;
         displayedBeat = beat;
         displayedPass = pass;
+        if (firstDownbeat) updateTempoCheck();
         if (beat < 0) {
             position.setText((beatsPerBar + beat + 1) + " / " + beatsPerBar + "박");
             status.setText("카운트인 · " + (beatsPerBar + beat + 1) + " / " + beatsPerBar);
         } else {
             position.setText(sectionPrefix(bar) + (bar + 1) + "마디 · " + (beat % beatsPerBar + 1) + " / " + beatsPerBar + "박");
-            status.setText(example ? "예시 재생 중" : "반주 재생 중 · " + pass + "회차");
+            if (mode == Mode.RECORD) status.setText(R.string.lesson_record_playing);
+            else status.setText(mode == Mode.EXAMPLE ? "예시 재생 중" : "반주 재생 중 · " + pass + "회차");
         }
     }
 
@@ -619,32 +746,58 @@ public final class LessonActivity extends Activity {
     private void showReadyPosition() {
         position.setText(sectionPrefix(firstBar) + (firstBar + 1) + "마디부터");
         showCue(firstBar, 0);
-        updateActiveNoteCards(0);
+        updateActiveNoteCards(null, 0);
     }
 
     private void playbackStopped(boolean completed, String error) {
+        Mode stopped = mode;
+        mode = Mode.IDLE;
         renderer = null;
+        loopingPractice = null;
+        queuedTempo = null;
         handler.removeCallbacks(ticker);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (stopped == Mode.RECORD) {
+            showRange(firstBar, endBar);
+            if (recorder != null) {
+                if (completed && error == null) recorder.finish();
+                else recorder.cancel();
+            }
+        }
         showReadyPosition();
         updateControls();
         if (error != null) status.setText(error);
+        else if (stopped == Mode.RECORD) status.setText(completed ? R.string.lesson_record_saving : R.string.lesson_record_cancelled);
+        else if (stopped == Mode.REVIEW) status.setText(completed ? R.string.lesson_review_finished : R.string.lesson_review_stopped);
         else if (!completed) status.setText(READY);
-        else status.setText(example ? "예시를 다 들었어요. 이제 반주에 맞춰 연주해 보세요." : "반주가 끝났어요.");
+        else status.setText(stopped == Mode.EXAMPLE ? "예시를 다 들었어요. 이제 반주에 맞춰 연주해 보세요." : "반주가 끝났어요.");
     }
 
     private void updateControls() {
-        boolean playing = renderer != null;
-        for (View control : sessionControls) enabled(control, !playing);
-        enabled(rangeButton, !playing && chart().bars.size() > 1);
-        enabled(slower, !playing && bpm > MIN_BPM);
-        enabled(faster, !playing && bpm < MAX_BPM);
-        enabled(exampleButton, !playing || example);
-        enabled(practiceButton, !playing || !example);
-        style(exampleButton, playing && example);
-        style(practiceButton, !playing || !example);
-        exampleButton.setText(playing && example ? "예시 정지" : "예시 듣기");
-        practiceButton.setText(playing && !example ? "반주 정지" : "반주에 맞춰 연주");
+        boolean idle = mode == Mode.IDLE && recorder == null;
+        boolean example = mode == Mode.EXAMPLE;
+        boolean practice = mode == Mode.PRACTICE;
+        boolean recording = mode == Mode.RECORD;
+        boolean reviewing = mode == Mode.REVIEW;
+        for (View control : sessionControls) enabled(control, idle);
+        enabled(rangeButton, idle && chart().bars.size() > 1);
+        enabled(slower, idle && bpm > MIN_BPM);
+        enabled(faster, idle && bpm < MAX_BPM);
+        practiceButtons.setVisibility(idle || example || practice ? View.VISIBLE : View.GONE);
+        recordingButtons.setVisibility(example || practice ? View.GONE : View.VISIBLE);
+        enabled(exampleButton, idle || example);
+        enabled(practiceButton, idle || practice);
+        enabled(recordButton, idle || recording);
+        enabled(reviewButton, reviewing || (idle && takeFile().isFile()));
+        style(exampleButton, example);
+        style(practiceButton, idle || practice);
+        style(recordButton, recording);
+        style(reviewButton, reviewing);
+        exampleButton.setText(example ? "예시 정지" : "예시 듣기");
+        practiceButton.setText(practice ? "반주 정지" : "반주에 맞춰 연주");
+        recordButton.setText(recording ? R.string.lesson_record_cancel : R.string.lesson_record_chorus);
+        reviewButton.setText(reviewing ? R.string.lesson_review_stop : R.string.lesson_review_take);
+        updateTempoCheck();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {

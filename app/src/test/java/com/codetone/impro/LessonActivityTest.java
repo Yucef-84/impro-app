@@ -1,10 +1,12 @@
 package com.codetone.impro;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -22,9 +24,14 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowActivity;
+import org.robolectric.shadows.ShadowAudioRecord;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Collections;
 
 import static org.junit.Assert.*;
@@ -419,6 +426,95 @@ public class LessonActivityTest {
         open(null);
         assertNotNull(label(screen.get(), "1 / 16개 완료"));
         assertNotNull(label(screen.get(), "완료\nC장조 완료 · F장조 연습 전 · B♭장조 완료"));
+    }
+
+    @Test public void queuesFourBpmOnlyDuringRepeatingPractice() {
+        open("transpose-ii-v-i");
+        String raise = "안정적으로 연주했어요 · 다음 반복 +4 BPM";
+        assertEquals(View.GONE, label(screen.get(), raise).getVisibility());
+        press("반주에 맞춰 연주");
+        AudioRenderer timeline = ReflectionHelpers.getField(screen.get(), "renderer");
+        assertFalse(label(screen.get(), raise).isEnabled());
+        showPlaybackFrame(timeline.countInFrames);
+        press(raise);
+        TextView queued = label(screen.get(), "2회차부터 76 BPM");
+        assertNotNull(queued);
+        assertTrue(((CheckBox) queued).isChecked());
+        assertFalse(queued.isEnabled());
+        assertNotNull(label(screen.get(), "72 BPM"));
+        press("반주 정지");
+        assertEquals(View.GONE, label(screen.get(), raise).getVisibility());
+        assertNotNull(label(screen.get(), "72 BPM"));
+    }
+
+    @Test public void requestsMicrophoneOnDemandAndReviewsTheSavedTakeForTheSelectedKey() throws IOException {
+        open("create-ii-v-i-phrase");
+        assertFalse(label(screen.get(), "마지막 녹음 듣기").isEnabled());
+        press("한 코러스 녹음");
+        ShadowActivity.PermissionsRequest request = shadowOf(screen.get()).getLastRequestedPermission();
+        assertArrayEquals(new String[]{Manifest.permission.RECORD_AUDIO}, request.requestedPermissions);
+        screen.get().onRequestPermissionsResult(request.requestCode, request.requestedPermissions,
+                new int[]{PackageManager.PERMISSION_DENIED});
+        assertNotNull(label(screen.get(), "한 코러스를 녹음하려면 마이크 권한을 허용해 주세요."));
+
+        File raw = new File(screen.get().getCacheDir(), "review-fixture.pcm");
+        File saved = new File(screen.get().getFilesDir(), "recordings/create-ii-v-i-phrase-F.wav");
+        assertTrue(saved.getParentFile().mkdirs() || saved.getParentFile().isDirectory());
+        try {
+            long frames = 2L * AudioRenderer.SAMPLE_RATE;
+            Files.write(raw.toPath(), new byte[(int) (2 * frames)]);
+            WaveTake.write(raw, saved, 0, frames);
+            screen.recreate();
+            press("마지막 녹음 듣기");
+            assertNotNull(label(screen.get(), "녹음 재생 중"));
+            assertFalse(label(screen.get(), "키 · F장조").isEnabled());
+            press("녹음 재생 정지");
+            assertNotNull(label(screen.get(), "녹음 재생을 멈췄어요."));
+            press("키 · F장조");
+            choose(1);
+            assertFalse(label(screen.get(), "마지막 녹음 듣기").isEnabled());
+            press("키 · B♭장조");
+            choose(0);
+            assertTrue(label(screen.get(), "마지막 녹음 듣기").isEnabled());
+        } finally {
+            Files.deleteIfExists(saved.toPath());
+            Files.deleteIfExists(raw.toPath());
+        }
+    }
+
+    @Test public void recordsTheFullChorusAndRestoresThePracticeRangeOnCancel() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        ShadowAudioRecord.setSource(new ShadowAudioRecord.AudioRecordSource() {
+            @Override public int readInShortArray(short[] buffer, int offset, int size, boolean blocking) {
+                try {
+                    Thread.sleep(20);
+                    return size;
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return 0;
+                }
+            }
+        });
+        try {
+            open("blues-in-two-keys");
+            press("구간 · 1–12마디");
+            choose(3); // 9–12마디
+            assertNotNull(label(screen.get(), "G7"));
+            press("한 코러스 녹음");
+            assertNotNull(label(screen.get(), "구간 · 1–12마디"));
+            assertNotNull(label(screen.get(), "카운트인 · 1 / 4"));
+            assertNotNull(label(screen.get(), "C7"));
+            AudioRenderer timeline = ReflectionHelpers.getField(screen.get(), "renderer");
+            assertEquals(Math.round(48 * timeline.framesPerBeat), timeline.totalFrames);
+            assertFalse(timeline.looping);
+            press("녹음 취소");
+            assertNotNull(label(screen.get(), "구간 · 9–12마디"));
+            assertNotNull(label(screen.get(), "G7"));
+            assertNotNull(label(screen.get(), "녹음을 취소했어요."));
+        } finally {
+            ShadowAudioRecord.clearSource();
+            shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO);
+        }
     }
 
     private void showPlaybackFrame(long frame) {

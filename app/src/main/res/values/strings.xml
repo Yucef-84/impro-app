@@ -6,4 +6,21 @@
     <string name="lesson_key_pending">%1$s 연습 전</string>
     <string name="lesson_progress_with_keys">%1$s\n%2$s</string>
     <string name="lesson_note_timing">%1$d마디 %2$s</string>
+    <string name="lesson_tempo">%1$d BPM</string>
+    <string name="lesson_raise_tempo">안정적으로 연주했어요 · 다음 반복 +4 BPM</string>
+    <string name="lesson_queued_tempo">%1$d회차부터 %2$d BPM</string>
+    <string name="lesson_tempo_limit">템포 상한 · 120 BPM</string>
+    <string name="lesson_record_chorus">한 코러스 녹음</string>
+    <string name="lesson_record_cancel">녹음 취소</string>
+    <string name="lesson_microphone_needed">한 코러스를 녹음하려면 마이크 권한을 허용해 주세요.</string>
+    <string name="lesson_record_start_failed">녹음을 시작하지 못했어요. 마이크를 사용 중인 앱이 있는지 확인해 주세요.</string>
+    <string name="lesson_record_playing">마이크 녹음 중 · 한 코러스</string>
+    <string name="lesson_record_saving">녹음 저장 중</string>
+    <string name="lesson_record_saved">한 코러스 녹음을 저장했어요.</string>
+    <string name="lesson_record_cancelled">녹음을 취소했어요.</string>
+    <string name="lesson_review_take">마지막 녹음 듣기</string>
+    <string name="lesson_review_stop">녹음 재생 정지</string>
+    <string name="lesson_review_playing">녹음 재생 중</string>
+    <string name="lesson_review_finished">녹음을 끝까지 재생했어요.</string>
+    <string name="lesson_review_stopped">녹음 재생을 멈췄어요.</string>
 </resources>

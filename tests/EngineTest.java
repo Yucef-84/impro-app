@@ -16,6 +16,7 @@ public final class EngineTest {
         iiVITransposition();
         phraseCreationInNewKeys();
         bluesChorusInNewKeys();
+        tempoStepsAtRepeatBoundaries();
         System.out.println("PASS: " + checks + " engine checks");
     }
 
@@ -502,6 +503,52 @@ public final class EngineTest {
                     previousBacking = backing;
                 }
             }
+        }
+    }
+
+    private static void tempoStepsAtRepeatBoundaries() {
+        var chart = MusicTheory.parse("Dm7 | G7 | Cmaj7");
+        var rhythm = new AudioRenderer.Rhythm(AudioRenderer.Feel.SWING, AudioRenderer.ClickPattern.BACKBEAT, true);
+        var initial = new AudioRenderer(chart, 72, 4, true, true, 1, 3, true, java.util.List.of(), rhythm);
+        java.util.function.IntFunction<AudioRenderer> loop = bpm ->
+                new AudioRenderer(chart, bpm, 4, true, true, 1, 3, false, java.util.List.of(), rhythm);
+        var practice = new LoopingPractice(72, initial, loop);
+        int countIn = (int) initial.countInFrames;
+        int oldBoundary = countIn + (int) initial.totalFrames;
+        var faster = loop.apply(76);
+        int newPass = (int) faster.totalFrames;
+        short[] actual = new short[oldBoundary + newPass];
+        int start = countIn + 973;
+        fillPractice(practice, actual, 0, start);
+        var change = practice.queueIncrease(120);
+        check(change.bpm == 76 && change.firstPass == 2 && change.startFrame == oldBoundary,
+                "stable practice queues exactly four BPM for the next pass");
+        check(practice.queueIncrease(120) == null, "only one tempo step may be pending");
+        fillPractice(practice, actual, start, actual.length);
+        equal(render(new AudioRenderer(chart, 72, 4, false, true, 1, 3, true, java.util.List.of(), rhythm), 513),
+                Arrays.copyOf(actual, oldBoundary), "original pass and count-in are sample-identical");
+        equal(render(faster, 513), Arrays.copyOfRange(actual, oldBoundary, actual.length),
+                "faster repeat preserves the selected range and swing with no new count-in or missing sample");
+        check(practice.segmentAt(oldBoundary - 1).bpm == 72 && practice.segmentAt(oldBoundary) == change,
+                "the UI switches only when the playback head reaches the boundary");
+        var second = practice.queueIncrease(120);
+        check(second.bpm == 80 && second.firstPass == 3 && second.startFrame == actual.length,
+                "another check at a boundary affects the first pass not yet rendered");
+        fillPractice(practice, new short[513], 0, 513);
+        check(practice.segmentAt(actual.length).bpm == 80 && practice.segmentAt(actual.length - 1).bpm == 76,
+                "multiple tempo changes retain the correct clock history");
+        var delayed = practice.queueIncrease(120);
+        check(delayed.firstPass == 4 && delayed.startFrame == actual.length + second.renderer.totalFrames,
+                "a buffered downbeat is never changed mid-pass");
+        check(new LoopingPractice(118, loop.apply(118), loop).queueIncrease(120) == null,
+                "the cap does not turn a four BPM step into a smaller step");
+    }
+
+    private static void fillPractice(LoopingPractice practice, short[] audio, int start, int end) {
+        while (start < end) {
+            int count = practice.render(audio, start, Math.min(513, end - start));
+            if (count <= 0) throw new AssertionError("loop ended");
+            start += count;
         }
     }
 

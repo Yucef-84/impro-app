@@ -8,6 +8,7 @@ $taskJava = if ($JavaHome) { Join-Path $JavaHome 'bin/java.exe' } else { 'java' 
 $taskSources = @(
     (Join-Path $taskProject 'app/src/main/java/com/codetone/impro/MusicTheory.java'),
     (Join-Path $taskProject 'app/src/main/java/com/codetone/impro/AudioRenderer.java'),
+    (Join-Path $taskProject 'app/src/main/java/com/codetone/impro/LoopingPractice.java'),
     (Join-Path $taskProject 'app/src/main/java/com/codetone/impro/LessonCatalog.java'),
     (Join-Path $taskProject 'app/src/main/java/com/codetone/impro/ProgressionEditor.java'),
     (Join-Path $taskProject 'tests/EngineTest.java')

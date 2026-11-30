@@ -5,14 +5,21 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 
+import java.io.IOException;
+
 /** Owns a cancellable audio thread. Only the worker releases its AudioTrack. */
 public final class AudioPlayer {
     public interface Listener { void onStopped(boolean completed, String error); }
+    interface Source extends AutoCloseable {
+        int render(short[] buffer, int offset, int count) throws IOException;
+        @Override default void close() throws IOException {}
+    }
     private final AudioManager manager;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Listener listener;
@@ -37,10 +44,14 @@ public final class AudioPlayer {
     }
 
     void start(AudioRenderer renderer) {
+        start(renderer::render);
+    }
+
+    void start(Source source) {
         stop();
         if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
             throw new IllegalStateException("다른 앱이 오디오를 사용 중입니다. 잠시 후 다시 재생해 주세요.");
-        Session session = new Session(renderer);
+        Session session = new Session(source);
         current = session;
         new Thread(() -> run(session), "impro-audio").start();
     }
@@ -55,6 +66,25 @@ public final class AudioPlayer {
             // AudioTrack exposes an unsigned 32-bit counter, measured in heard samples.
             return Integer.toUnsignedLong(session.track.getPlaybackHeadPosition());
         }
+    }
+
+    long timeOfFrame(long frame) {
+        Session session = current;
+        if (session == null) return 0;
+        synchronized (session.lock) {
+            AudioTrack track = session.track;
+            if (track == null) return 0;
+            AudioTimestamp timestamp = new AudioTimestamp();
+            if (track.getTimestamp(timestamp)) {
+                return timestamp.nanoTime + framesToNanos(frame - timestamp.framePosition);
+            }
+            long head = Integer.toUnsignedLong(track.getPlaybackHeadPosition());
+            return head == 0 ? 0 : System.nanoTime() + framesToNanos(frame - head);
+        }
+    }
+
+    private static long framesToNanos(long frames) {
+        return Math.round(frames * (1_000_000_000.0 / AudioRenderer.SAMPLE_RATE));
     }
 
     public void stop() {
@@ -95,7 +125,7 @@ public final class AudioPlayer {
             short[] buffer = new short[1024];
             long submitted = 0;
             while (!session.cancelled) {
-                int count = session.renderer.render(buffer, 0, buffer.length);
+                int count = session.source.render(buffer, 0, buffer.length);
                 if (count == 0) break;
                 int offset = 0;
                 while (offset < count && !session.cancelled) {
@@ -122,6 +152,14 @@ public final class AudioPlayer {
                     session.track = null;
                 }
             }
+            try {
+                session.source.close();
+            } catch (IOException problem) {
+                if (!session.cancelled && error == null) {
+                    error = "오디오 파일을 닫지 못했습니다.";
+                    completed = false;
+                }
+            }
             final String finalError = error;
             final boolean finalCompleted = completed;
             main.post(() -> {
@@ -136,9 +174,9 @@ public final class AudioPlayer {
 
     private static final class Session {
         final Object lock = new Object();
-        final AudioRenderer renderer;
+        final Source source;
         volatile boolean cancelled;
         AudioTrack track;
-        Session(AudioRenderer renderer) { this.renderer = renderer; }
+        Session(Source source) { this.source = source; }
     }
 }
