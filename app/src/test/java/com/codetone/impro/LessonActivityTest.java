@@ -56,15 +56,16 @@ public class LessonActivityTest {
         if (screen != null) screen.pause().stop().destroy();
     }
 
-    @Test public void opensAllSixteenLessonsFromTheEditor() {
+    @Test public void opensAllEighteenLessonsFromTheEditor() {
         ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
         assertTrue(label(editor.get(), "레슨").performClick());
         Intent library = shadowOf(editor.get()).getNextStartedActivity();
         assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
         editor.pause().stop().destroy();
         screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
-        assertNotNull(label(screen.get(), "0 / 16개 완료"));
+        assertNotNull(label(screen.get(), "0 / 18개 완료"));
         assertNotNull(label(screen.get(), "중급 · 9–16레슨"));
+        assertNotNull(label(screen.get(), "고급 · 17–18레슨"));
         int number = 1;
         for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
             press(number + ". " + entry.title);
@@ -123,7 +124,7 @@ public class LessonActivityTest {
         press("레슨 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 16개 완료"));
+        assertNotNull(label(screen.get(), "1 / 18개 완료"));
         close();
         open("one-note");
         assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
@@ -220,6 +221,24 @@ public class LessonActivityTest {
         assertNotNull(label(screen.get(), "클릭 · 2·4박"));
     }
 
+    @Test public void reducesBluesClicksAndRestoresTheSelectedPattern() {
+        open("sparse-blues-click");
+        assertNotNull(label(screen.get(), "클릭 · 2·4박"));
+        assertNotNull(label(screen.get(), "76 BPM"));
+        assertNotNull(label(screen.get(), "F7"));
+        press("클릭 · 2·4박");
+        choose(2);
+        screen.recreate();
+        assertTrue(label(screen.get(), "따라 하기").isSelected());
+        assertNotNull(label(screen.get(), "클릭 · 2박만"));
+        press("클릭 · 2박만");
+        choose(0);
+        press("바꿔 보기");
+        assertNotNull(label(screen.get(), "클릭 · 2박만"));
+        assertNotNull(label(screen.get(), "76 BPM"));
+        assertNotNull(label(screen.get(), "구간 · 1–12마디"));
+    }
+
     @Test public void swingGuideTonesKeepsTheIIVIProgressionAndTargets() {
         open("swing-guide-tones");
         assertNotNull(label(screen.get(), "리듬 · 스윙 (2:1)"));
@@ -283,6 +302,49 @@ public class LessonActivityTest {
         assertEquals(View.GONE, label(screen.get(), "접근음 F\nG7 · 4박").getVisibility());
         assertEquals(View.GONE, label(screen.get(), "접근음 D♯\nG7 · 4&").getVisibility());
         assertEquals(View.VISIBLE, label(screen.get(), "도착음 E\nCmaj7 · 1박").getVisibility());
+    }
+
+    @Test public void highlightsStartHoldAndArrivalOnThePlaybackClock() {
+        open("across-bar-line");
+        assertNotNull(label(screen.get(), "도착음 E\nCmaj7 · 1박"));
+        press("바꿔 보기");
+        TextView start = label(screen.get(), "시작 G\nG7 · 4&");
+        TextView hold = label(screen.get(), "유지 G\nCmaj7 · 1박");
+        TextView arrival = label(screen.get(), "도착음 E\nCmaj7 · 2박");
+        assertNotNull(start);
+        assertNotNull(hold);
+        assertNotNull(arrival);
+        press("예시 듣기");
+        AudioRenderer timeline = ReflectionHelpers.getField(screen.get(), "renderer");
+        long pickup = timeline.countInFrames + Math.round((3 + 2.0 / 3) * timeline.framesPerBeat);
+        long downbeat = timeline.countInFrames + Math.round(4 * timeline.framesPerBeat);
+        long target = timeline.countInFrames + Math.round(5 * timeline.framesPerBeat);
+        showPlaybackFrame(pickup - 1);
+        assertFalse(start.isSelected() || hold.isSelected() || arrival.isSelected());
+        showPlaybackFrame(pickup);
+        assertTrue(start.isSelected());
+        assertFalse(hold.isSelected() || arrival.isSelected());
+        assertNotNull(label(screen.get(), "1마디 · 4 / 4박"));
+        showPlaybackFrame(downbeat);
+        assertTrue(hold.isSelected());
+        assertFalse(start.isSelected() || arrival.isSelected());
+        assertNotNull(label(screen.get(), "2마디 · 1 / 4박"));
+        showPlaybackFrame(target);
+        assertTrue(arrival.isSelected());
+        assertFalse(hold.isSelected() || start.isSelected());
+        assertNotNull(label(screen.get(), "2마디 · 2 / 4박"));
+        press("예시 정지");
+        assertFalse(start.isSelected() || hold.isSelected() || arrival.isSelected());
+    }
+
+    @Test public void hidesHoldCardWhenThePickupBarIsExcluded() {
+        open("across-bar-line");
+        press("바꿔 보기");
+        press("구간 · 1–2마디");
+        choose(2); // 2마디
+        assertEquals(View.GONE, label(screen.get(), "시작 G\nG7 · 4&").getVisibility());
+        assertEquals(View.GONE, label(screen.get(), "유지 G\nCmaj7 · 1박").getVisibility());
+        assertEquals(View.VISIBLE, label(screen.get(), "도착음 E\nCmaj7 · 2박").getVisibility());
     }
 
     @Test public void switchesPracticeKeysAndRestoresTheSelectedKeyAndRange() {
@@ -369,7 +431,7 @@ public class LessonActivityTest {
         press("B♭장조 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 16개 완료"));
+        assertNotNull(label(screen.get(), "1 / 18개 완료"));
         assertNotNull(label(screen.get(), "완료\nF장조 완료 · B♭장조 연습 전"));
     }
 
@@ -413,7 +475,7 @@ public class LessonActivityTest {
         press("B♭장조 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "0 / 16개 완료"));
+        assertNotNull(label(screen.get(), "0 / 18개 완료"));
         assertNotNull(label(screen.get(), "완료 전\nC장조 연습 전 · F장조 완료 · B♭장조 완료"));
         close();
         open("blues-in-two-keys");
@@ -424,7 +486,7 @@ public class LessonActivityTest {
         press("F장조 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 16개 완료"));
+        assertNotNull(label(screen.get(), "1 / 18개 완료"));
         assertNotNull(label(screen.get(), "완료\nC장조 완료 · F장조 연습 전 · B♭장조 완료"));
     }
 

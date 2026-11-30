@@ -48,6 +48,7 @@ public final class LessonActivity extends Activity {
     private static final int MIN_BPM = 40, MAX_BPM = 120;
     private static final int RECORD_AUDIO_REQUEST = 1;
     private static final String[] HINT_MODES = {"목표음", "구성음", "숨김"};
+    private static final String[] CLICK_MODES = {"매 박", "2·4박", "2박만"};
     private static final String READY = "재생 전 한 마디 카운트인";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -136,8 +137,11 @@ public final class LessonActivity extends Activity {
         if (state != null) {
             feel = state.getBoolean("swing", feel == AudioRenderer.Feel.SWING)
                     ? AudioRenderer.Feel.SWING : AudioRenderer.Feel.STRAIGHT;
-            clickPattern = state.getBoolean("backbeat", clickPattern == AudioRenderer.ClickPattern.BACKBEAT)
-                    ? AudioRenderer.ClickPattern.BACKBEAT : AudioRenderer.ClickPattern.EVERY_BEAT;
+            if (state.containsKey("backbeat")) {
+                clickPattern = state.getBoolean("backbeat")
+                        ? AudioRenderer.ClickPattern.BACKBEAT : AudioRenderer.ClickPattern.EVERY_BEAT;
+            }
+            clickPattern = AudioRenderer.ClickPattern.valueOf(state.getString("clickPattern", clickPattern.name()));
         }
         int bars = chart().bars.size();
         firstBar = state == null ? 0 : state.getInt("firstBar");
@@ -153,7 +157,10 @@ public final class LessonActivity extends Activity {
         for (int index = 0; index < LessonCatalog.ALL.size(); index++) {
             if (index == 0) add(content, text("입문 · 1–" + LessonCatalog.INTRODUCTORY_LESSONS + "레슨", 15, MUTED), 12);
             if (index == LessonCatalog.INTRODUCTORY_LESSONS) {
-                add(content, text("중급 · " + (index + 1) + "–" + LessonCatalog.ALL.size() + "레슨", 15, MUTED), 18);
+                add(content, text("중급 · " + (index + 1) + "–" + LessonCatalog.INTERMEDIATE_END + "레슨", 15, MUTED), 18);
+            }
+            if (index == LessonCatalog.INTERMEDIATE_END) {
+                add(content, text("고급 · " + (index + 1) + "–" + LessonCatalog.ALL.size() + "레슨", 15, MUTED), 18);
             }
             LessonCatalog.Lesson entry = LessonCatalog.ALL.get(index);
             LinearLayout card = column();
@@ -496,12 +503,11 @@ public final class LessonActivity extends Activity {
         noteCards.clear();
         for (LessonCatalog.NoteCue cue : exercise().cues) {
             MusicTheory.Bar bar = chart.bars.get(cue.bar());
-            double beat = cue.note.beat - cue.bar() * LessonCatalog.BEATS_PER_BAR;
+            double beat = cue.beat - cue.bar() * LessonCatalog.BEATS_PER_BAR;
             String symbol = displayChordSymbols(bar.atBeat(beat, LessonCatalog.BEATS_PER_BAR).symbol);
-            String role = cue.arrival ? "도착음" : "접근음";
             String timing = chart.bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION
                     ? getString(R.string.lesson_note_timing, cue.bar() + 1, cue.beatLabel()) : cue.beatLabel();
-            TextView card = text(role + " " + cue.pitch + "\n" + symbol + " · " + timing, 14, TEXT);
+            TextView card = text(cue.role.label + " " + cue.pitch + "\n" + symbol + " · " + timing, 14, TEXT);
             card.setGravity(Gravity.CENTER);
             card.setMinHeight(dp(44));
             card.setPadding(dp(4), dp(5), dp(4), dp(5));
@@ -515,8 +521,7 @@ public final class LessonActivity extends Activity {
         boolean firstVisible = true;
         for (int index = 0; index < noteCards.size(); index++) {
             TextView card = noteCards.get(index);
-            int bar = exercise().cues.get(index).bar();
-            boolean inRange = bar >= first && bar < end;
+            boolean inRange = exercise().cues.get(index).inRange(first, end);
             card.setVisibility(inRange ? View.VISIBLE : View.GONE);
             if (inRange) {
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) card.getLayoutParams();
@@ -530,7 +535,7 @@ public final class LessonActivity extends Activity {
     private void updateActiveNoteCards(AudioRenderer timeline, long frames) {
         for (int index = 0; index < noteCards.size(); index++) {
             TextView card = noteCards.get(index);
-            boolean active = timeline != null && timeline.isNoteActive(exercise().cues.get(index).note, frames);
+            boolean active = timeline != null && exercise().cues.get(index).isActive(timeline, frames);
             if (card.isSelected() == active) continue;
             card.setSelected(active);
             card.setTextColor(active ? INK : TEXT);
@@ -559,7 +564,7 @@ public final class LessonActivity extends Activity {
 
     private void chooseClickPattern() {
         new AlertDialog.Builder(this).setTitle("메트로놈 클릭")
-                .setSingleChoiceItems(new String[]{"매 박", "2·4박"}, clickPattern.ordinal(), (dialog, which) -> {
+                .setSingleChoiceItems(CLICK_MODES, clickPattern.ordinal(), (dialog, which) -> {
                     clickPattern = AudioRenderer.ClickPattern.values()[which];
                     updateRhythmLabels();
                     status.setText(READY);
@@ -570,7 +575,7 @@ public final class LessonActivity extends Activity {
     private void updateRhythmLabels() {
         if (feelButton == null) return;
         feelButton.setText(feel == AudioRenderer.Feel.SWING ? "리듬 · 스윙 (2:1)" : "리듬 · 스트레이트");
-        clickButton.setText(clickPattern == AudioRenderer.ClickPattern.BACKBEAT ? "클릭 · 2·4박" : "클릭 · 매 박");
+        clickButton.setText(getString(R.string.lesson_click_pattern, CLICK_MODES[clickPattern.ordinal()]));
     }
 
     private void changeTempo(int delta) {
@@ -810,7 +815,7 @@ public final class LessonActivity extends Activity {
         if (!lesson.keys.isEmpty()) state.putInt("key", lesson.keys.indexOf(practiceKey));
         state.putInt("hint", hintMode);
         state.putBoolean("swing", feel == AudioRenderer.Feel.SWING);
-        state.putBoolean("backbeat", clickPattern == AudioRenderer.ClickPattern.BACKBEAT);
+        state.putString("clickPattern", clickPattern.name());
         state.putBoolean("repeat", repeat.isChecked());
     }
 

@@ -1,1 +1,1 @@
-2380fbea51a215f54e22f59e6be0867732f8afc550c986daaec66adbb59b84e6  impro-app-debug.apk
+410dc0d7501524718591d1f4f8ff652ae43aca6a2341ff52f0237a4521aaadf5  impro-app-debug.apk

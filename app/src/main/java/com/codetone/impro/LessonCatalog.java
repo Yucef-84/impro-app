@@ -9,14 +9,16 @@ import java.util.Map;
 
 import static com.codetone.impro.AudioRenderer.ClickPattern.BACKBEAT;
 import static com.codetone.impro.AudioRenderer.ClickPattern.EVERY_BEAT;
+import static com.codetone.impro.AudioRenderer.ClickPattern.SECOND_BEAT;
 import static com.codetone.impro.AudioRenderer.Feel.STRAIGHT;
 import static com.codetone.impro.AudioRenderer.Feel.SWING;
 
-/** Built-in exercises for the introductory and intermediate courses. */
+/** Built-in lessons and their practice exercises. */
 final class LessonCatalog {
     static final int BEATS_PER_BAR = 4;
     static final int BARS_PER_BLUES_SECTION = 4;
     static final int INTRODUCTORY_LESSONS = 8;
+    static final int INTERMEDIATE_END = 16;
     private static final AudioRenderer.MelodyNote[] LISTENING_PHRASE = {
             note(.5, .5, 77), note(1, .5, 76), note(2, 1, 74),
             note(4.5, .5, 77), note(5, .5, 74), note(6, 1, 71),
@@ -180,7 +182,9 @@ final class LessonCatalog {
                     "프레이즈 앞부분을 바꾼 뒤에도 두 접근음을 지나 둘째 마디 첫 박에 도착했나요?"),
             transpositionLesson(),
             phraseCreationLesson(),
-            bluesInTwoKeysLesson()
+            bluesInTwoKeysLesson(),
+            sparseBluesClickLesson(),
+            acrossBarLineLesson()
     ));
 
     private LessonCatalog() {}
@@ -215,7 +219,7 @@ final class LessonCatalog {
         AudioRenderer.MelodyNote[] followOpening = {note(0, 2, 77), note(4, 2, 77)};
         AudioRenderer.MelodyNote[] varyOpening = {note(1, .5, 77), note(1.5, .5, 74), note(5, 1, 77)};
         NoteCue approach = approach(7.5, 75, "D♯");
-        NoteCue arrival = new NoteCue(note(8, 2, 76), "E", true);
+        NoteCue arrival = new NoteCue(note(8, 2, 76), "E", CueRole.ARRIVAL);
         Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
         for (PracticeKey key : PracticeKey.values()) {
             MusicTheory.Progression chart = iiVI(key);
@@ -240,7 +244,7 @@ final class LessonCatalog {
         AudioRenderer.MelodyNote[] secondPhrase = {
                 note(1.5, .5, 77), note(2, 1, 74), note(5, .5, 71), note(6, 1, 74)
         };
-        NoteCue arrival = new NoteCue(note(8, 2, 76), "E", true);
+        NoteCue arrival = new NoteCue(note(8, 2, 76), "E", CueRole.ARRIVAL);
         Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
         for (PracticeKey key : Arrays.asList(PracticeKey.F, PracticeKey.B_FLAT)) {
             MusicTheory.Progression chart = iiVI(key);
@@ -273,7 +277,7 @@ final class LessonCatalog {
         };
         int ninthBar = 8 * BEATS_PER_BAR;
         NoteCue approach = approach(ninthBar - .5, 70, "A♯");
-        NoteCue arrival = new NoteCue(note(ninthBar, 2, 71), "B", true);
+        NoteCue arrival = new NoteCue(note(ninthBar, 2, 71), "B", CueRole.ARRIVAL);
         Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
         for (PracticeKey key : PracticeKey.values()) {
             MusicTheory.Progression chart = MusicTheory.parse(
@@ -292,6 +296,41 @@ final class LessonCatalog {
                 CompletionRule.C_AND_ANOTHER_KEY, exercises);
     }
 
+    private static Lesson sparseBluesClickLesson() {
+        AudioRenderer.MelodyNote[] phrase = transpose(SWING_BLUES_PHRASE, 5);
+        String[] targets = {
+                "첫 구간 · F–A♭–C", "박을 계속 세기", "모티브를 한 번 더", "한 마디 쉬기",
+                "첫 박에 F", "박을 계속 세기", "모티브를 한 번 더", "한 마디 쉬기",
+                "첫 박에 C", "박을 계속 세기", "F로 마무리", "코러스 끝을 세기"
+        };
+        return new Lesson("sparse-blues-click", "클릭이 줄어도 박 유지하기",
+                "F 블루스에서 클릭을 줄이고, 한 마디를 쉰 뒤 첫 박에 다시 들어갑니다.",
+                76, MusicTheory.blues("F", "B♭", "C"), false,
+                rhythmExercise(SWING, BACKBEAT,
+                        "2·4박 클릭으로 12마디를 연주하세요. 4·8마디를 통째로 쉬면서도 박을 세고, 5·9마디 첫 박에 다시 들어옵니다.",
+                        targets, phrase),
+                rhythmExercise(SWING, SECOND_BEAT,
+                        "같은 템포에서 마디마다 2박만 들립니다. 4·8마디를 쉬고 5·9마디 첫 박에 들어오는 연습을 반복하세요.",
+                        targets, phrase),
+                "2박 클릭으로 연주해도 쉰 뒤 5·9마디 첫 박에 들어오고, 12마디의 끝을 짚었나요?");
+    }
+
+    private static Lesson acrossBarLineLesson() {
+        AudioRenderer.MelodyNote firstBeat = note(4, 2, 76);
+        AudioRenderer.MelodyNote held = note(3.5, 1.5, 79);
+        AudioRenderer.MelodyNote secondBeat = note(5, 2, 76);
+        return new Lesson("across-bar-line", "당김음으로 마디선 넘기기",
+                "G7의 4&에서 시작한 음을 Cmaj7 첫 박 너머까지 이어서 2박에 해결합니다.", 72, "G7 | Cmaj7",
+                timedExercise(null, "먼저 G7을 듣고, Cmaj7으로 바뀌는 첫 박에 E를 연주하세요.",
+                        Collections.singletonList(firstBeat), new NoteCue(firstBeat, "E", CueRole.ARRIVAL)),
+                timedExercise(null, "G7의 4&에서 G를 시작하세요. Cmaj7 첫 박에서도 같은 음을 이어서 내고, 2박에 E로 옮기세요.",
+                        Arrays.asList(held, secondBeat),
+                        new NoteCue(held, "G", CueRole.START, 3.5, 4),
+                        new NoteCue(held, "G", CueRole.HOLD, 4, 5),
+                        new NoteCue(secondBeat, "E", CueRole.ARRIVAL)),
+                "같은 템포에서 두 버전을 연주하고, 녹음에서 E가 1박과 2박에 들어오는 차이를 구분했나요?");
+    }
+
     private static Lesson keyedLesson(String id, String title, String goal, int bpm, boolean repeatByDefault,
             String completion, CompletionRule completionRule, Map<PracticeKey, List<Exercise>> keyedExercises) {
         List<Exercise> firstKey = keyedExercises.values().iterator().next();
@@ -308,7 +347,8 @@ final class LessonCatalog {
         NoteCue[] shifted = new NoteCue[cues.length];
         for (int i = 0; i < cues.length; i++) {
             NoteCue cue = cues[i];
-            shifted[i] = new NoteCue(transpose(cue.note, key.semitones), key.transposePitch(cue.pitch), cue.arrival);
+            shifted[i] = new NoteCue(transpose(cue.note, key.semitones), key.transposePitch(cue.pitch),
+                    cue.role, cue.beat, cue.endBeat);
         }
         return approachExercise(chart, instruction, Arrays.asList(transpose(phrase, key.semitones)), shifted);
     }
@@ -317,17 +357,22 @@ final class LessonCatalog {
             List<AudioRenderer.MelodyNote> phrase, NoteCue... cues) {
         List<AudioRenderer.MelodyNote> melody = new ArrayList<>(phrase);
         for (NoteCue cue : cues) melody.add(cue.note);
+        return timedExercise(progression, instruction, melody, cues);
+    }
+
+    private static Exercise timedExercise(MusicTheory.Progression progression, String instruction,
+            List<AudioRenderer.MelodyNote> melody, NoteCue... cues) {
         return new Exercise(instruction, progression, new AudioRenderer.Rhythm(SWING, EVERY_BEAT, true),
                 Collections.emptyList(), Collections.unmodifiableList(melody),
                 Collections.unmodifiableList(Arrays.asList(cues)));
     }
 
     private static NoteCue approach(double beat, int midi, String pitch) {
-        return new NoteCue(note(beat, .5, midi), pitch, false);
+        return new NoteCue(note(beat, .5, midi), pitch, CueRole.APPROACH);
     }
 
     private static NoteCue arrival() {
-        return new NoteCue(note(4, 2, 76), "E", true);
+        return new NoteCue(note(4, 2, 76), "E", CueRole.ARRIVAL);
     }
 
     private static String[][] singleTargets(String[] targets) {
@@ -448,24 +493,48 @@ final class LessonCatalog {
         }
     }
 
+    enum CueRole {
+        APPROACH("접근음"), ARRIVAL("도착음"), START("시작"), HOLD("유지");
+
+        final String label;
+
+        CueRole(String label) { this.label = label; }
+    }
+
     static final class NoteCue {
         final AudioRenderer.MelodyNote note;
         final String pitch;
-        final boolean arrival;
+        final CueRole role;
+        final double beat, endBeat;
 
-        NoteCue(AudioRenderer.MelodyNote note, String pitch, boolean arrival) {
-            if (note.beat % .5 != 0) throw new IllegalArgumentException("8분음표 위치의 연주 힌트가 필요합니다.");
-            this.note = note;
-            this.pitch = pitch;
-            this.arrival = arrival;
+        NoteCue(AudioRenderer.MelodyNote note, String pitch, CueRole role) {
+            this(note, pitch, role, note.beat, note.beat + note.length);
         }
 
-        int bar() { return (int) note.beat / BEATS_PER_BAR; }
+        NoteCue(AudioRenderer.MelodyNote note, String pitch, CueRole role, double beat, double endBeat) {
+            if (beat % .5 != 0 || beat < note.beat || endBeat <= beat || endBeat > note.beat + note.length)
+                throw new IllegalArgumentException("연주 힌트는 음의 길이 안에서 8분음표 위치에 시작해야 합니다.");
+            this.note = note;
+            this.pitch = pitch;
+            this.role = role;
+            this.beat = beat;
+            this.endBeat = endBeat;
+        }
+
+        int bar() { return (int) beat / BEATS_PER_BAR; }
+
+        boolean inRange(int firstBar, int endBar) {
+            return note.beat >= firstBar * BEATS_PER_BAR && bar() < endBar;
+        }
+
+        boolean isActive(AudioRenderer timeline, long frames) {
+            return timeline.isNoteActive(note, beat, endBeat, frames);
+        }
 
         String beatLabel() {
-            double inBar = note.beat - bar() * BEATS_PER_BAR;
-            int beat = (int) inBar + 1;
-            return inBar % 1 == 0 ? beat + "박" : beat + "&";
+            double inBar = beat - bar() * BEATS_PER_BAR;
+            int number = (int) inBar + 1;
+            return inBar % 1 == 0 ? number + "박" : number + "&";
         }
     }
 }

@@ -76,7 +76,7 @@ public final class AudioRenderer {
             for (int beat = 0; beat < beatsPerBar; beat++) {
                 long start = beatFrame(startBeat + beat);
                 boolean backbeat = beat % 2 == 1;
-                if (rhythm.click == ClickPattern.EVERY_BEAT || backbeat) hits.add(clickAt(start, beat == 0));
+                if (rhythm.click.playsAt(beat)) hits.add(clickAt(start, beat == 0));
                 if (rhythm.ride) {
                     addRide(start);
                     if (backbeat) addRide(melodyFrame(startBeat + beat + .5));
@@ -109,10 +109,15 @@ public final class AudioRenderer {
 
     // Use the same sample boundaries as the example, including during backing-only practice.
     boolean isNoteActive(MelodyNote note, long playbackFrames) {
+        return isNoteActive(note, note.beat, note.beat + note.length, playbackFrames);
+    }
+
+    boolean isNoteActive(MelodyNote note, double fromBeat, double toBeat, long playbackFrames) {
         if (playbackFrames < countInFrames || !includesNote(note)) return false;
         if (!looping && playbackFrames - countInFrames >= totalFrames) return false;
         long position = frameInMusic(playbackFrames);
-        return position >= noteStart(note) && position < noteEnd(note);
+        return position >= melodyFrame(fromBeat - firstBeat)
+                && position < melodyFrame(Math.min(endBeat, toBeat) - firstBeat);
     }
 
     private void addRide(long start) {
@@ -203,7 +208,17 @@ public final class AudioRenderer {
         }
     }
 
-    enum ClickPattern { EVERY_BEAT, BACKBEAT }
+    enum ClickPattern {
+        EVERY_BEAT, BACKBEAT, SECOND_BEAT;
+
+        boolean playsAt(int beatIndex) {
+            return switch (this) {
+                case EVERY_BEAT -> true;
+                case BACKBEAT -> beatIndex % 2 == 1;
+                case SECOND_BEAT -> beatIndex == 1;
+            };
+        }
+    }
 
     static final class Rhythm {
         static final Rhythm BASIC = new Rhythm(Feel.STRAIGHT, ClickPattern.EVERY_BEAT, false);

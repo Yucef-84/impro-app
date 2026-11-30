@@ -12,7 +12,9 @@ public final class EngineTest {
         audioTimingAndSignal();
         lessonPlayback();
         swingTimingAndBackbeat();
+        sparseBluesClicks();
         approachCueTiming();
+        acrossBarLineCueTiming();
         iiVITransposition();
         phraseCreationInNewKeys();
         bluesChorusInNewKeys();
@@ -220,7 +222,7 @@ public final class EngineTest {
                 "second chord change uses the scheduled frame");
         check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
 
-        check(LessonCatalog.ALL.size() == 16, "sixteen lessons are available");
+        check(LessonCatalog.ALL.size() == 18, "eighteen lessons are available");
         for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
             check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
             check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
@@ -325,6 +327,87 @@ public final class EngineTest {
                 "comparison changes feel");
     }
 
+    private static void sparseBluesClicks() {
+        var lesson = LessonCatalog.find("sparse-blues-click");
+        var follow = lesson.exercises.get(0);
+        var vary = lesson.exercises.get(1);
+        check(lesson.progression.bars.size() == 12 && lesson.progression.bars.get(0).label().equals("F7")
+                && lesson.progression.bars.get(4).label().equals("Bb7") && lesson.progression.bars.get(8).label().equals("C7"),
+                "sparse clicks teach the F blues form");
+        check(follow.melody.equals(vary.melody) && follow.rhythm.click == AudioRenderer.ClickPattern.BACKBEAT
+                && vary.rhythm.click == AudioRenderer.ClickPattern.SECOND_BEAT, "both examples compare only click density");
+        for (int rest : new int[]{3, 7}) {
+            check(vary.melody.stream().noneMatch(note -> note.beat < (rest + 1) * 4 && note.beat + note.length > rest * 4),
+                    "the example leaves the fourth and eighth bars silent");
+            check(vary.melody.stream().anyMatch(note -> note.beat == (rest + 1) * 4),
+                    "the example returns on the next downbeat");
+        }
+
+        var rhythm = new AudioRenderer.Rhythm(vary.rhythm.feel, vary.rhythm.click, false);
+        var click = new AudioRenderer(MusicTheory.parse("NC | NC | NC"), 73, 4, true, true, 1, 3, true,
+                java.util.List.of(), rhythm);
+        int countIn = (int) click.countInFrames;
+        int pass = (int) click.totalFrames;
+        short[] pcm = new short[countIn + 2 * pass];
+        check(click.render(pcm, 0, pcm.length) == pcm.length, "sparse click loops the chosen bars");
+        for (int beat = 0; beat < 4; beat++) {
+            int frame = (int) Math.round(beat * click.framesPerBeat);
+            check(!isSilent(pcm, frame, frame + 1024), "each count-in beat still clicks");
+        }
+        for (int beat = 0; beat < 8; beat++) {
+            int frame = countIn + (int) Math.round(beat * click.framesPerBeat);
+            int end = countIn + (int) Math.round((beat + 1) * click.framesPerBeat);
+            check(isSilent(pcm, frame, end) == (beat % 4 != 1), "only beat two clicks in each bar");
+        }
+        equal(Arrays.copyOfRange(pcm, countIn, countIn + pass), Arrays.copyOfRange(pcm, countIn + pass, pcm.length),
+                "the next repeat has the same sparse clicks and no count-in");
+    }
+
+    private static void acrossBarLineCueTiming() {
+        var lesson = LessonCatalog.find("across-bar-line");
+        var follow = lesson.exercises.get(0);
+        var vary = lesson.exercises.get(1);
+        var start = vary.cues.get(0);
+        var hold = vary.cues.get(1);
+        var arrival = vary.cues.get(2);
+        check(lesson.progression.normalized().equals("G7 | Cmaj7") && follow.melody.get(0).beat == 4
+                && follow.melody.get(0).midi == 76, "the first example lands on the Cmaj7 downbeat");
+        check(vary.melody.size() == 2 && start.note == hold.note && start.note.beat == 3.5 && start.note.midi == 79
+                && start.note.length == 1.5 && arrival.note.beat == 5 && arrival.note.midi == 76,
+                "two visual phases share a single sustained G, followed by E");
+        check(start.bar() == 0 && start.beatLabel().equals("4&") && hold.bar() == 1 && hold.beatLabel().equals("1박")
+                && arrival.bar() == 1 && arrival.beatLabel().equals("2박"), "card labels use their phase's own bar and beat");
+
+        var rests = MusicTheory.parse("NC | NC");
+        for (AudioRenderer.Feel feel : AudioRenderer.Feel.values()) {
+            var rhythm = new AudioRenderer.Rhythm(feel, vary.rhythm.click, false);
+            var timeline = new AudioRenderer(rests, lesson.bpm, 4, false, false, 0, 2, true, vary.melody, rhythm);
+            double offbeat = feel == AudioRenderer.Feel.SWING ? 2.0 / 3 : .5;
+            int pickup = (int) (timeline.countInFrames + Math.round((3 + offbeat) * timeline.framesPerBeat));
+            int downbeat = (int) (timeline.countInFrames + Math.round(4 * timeline.framesPerBeat));
+            int target = (int) (timeline.countInFrames + Math.round(5 * timeline.framesPerBeat));
+            short[] pcm = render(timeline, 513);
+            check(isSilent(pcm, (int) timeline.countInFrames, pickup) && !isSilent(pcm, pickup, pickup + 1024),
+                    "G starts at the specified offbeat in the actual melody PCM");
+            check(!isSilent(pcm, downbeat - 256, downbeat) && !isSilent(pcm, downbeat, downbeat + 256),
+                    "the sustained note sounds across the bar line");
+            check(!start.isActive(timeline, pickup - 1) && start.isActive(timeline, pickup) && !hold.isActive(timeline, pickup),
+                    "the start card enters with G");
+            check(start.isActive(timeline, downbeat - 1) && !start.isActive(timeline, downbeat)
+                    && hold.isActive(timeline, downbeat) && !arrival.isActive(timeline, downbeat),
+                    "the hold card takes over at Cmaj7 without creating a second note");
+            check(hold.isActive(timeline, target - 1) && !hold.isActive(timeline, target)
+                    && arrival.isActive(timeline, target) && !isSilent(pcm, target, target + 1024),
+                    "the arrival card switches on the exact beat of E");
+
+            var secondBar = new AudioRenderer(rests, lesson.bpm, 4, true, false, 1, 2, true, vary.melody, rhythm);
+            check(!start.inRange(1, 2) && !hold.inRange(1, 2) && arrival.inRange(1, 2)
+                    && !hold.isActive(secondBar, secondBar.countInFrames)
+                    && arrival.isActive(secondBar, secondBar.countInFrames + Math.round(secondBar.framesPerBeat)),
+                    "starting mid-phrase excludes the missing G but keeps E on beat two");
+        }
+    }
+
     private static void approachCueTiming() {
         LessonCatalog.Lesson approach = LessonCatalog.find("half-step-approach");
         var below = approach.exercises.get(0).cues;
@@ -338,7 +421,8 @@ public final class EngineTest {
         var lower = cues.get(1).note;
         var arrival = cues.get(2).note;
         check(upper.midi == 77 && lower.midi == 75 && arrival.midi == 76, "enclosure approaches E from above and below");
-        check(!cues.get(0).arrival && !cues.get(1).arrival && cues.get(2).arrival, "arrival has a separate cue role");
+        check(cues.get(0).role == LessonCatalog.CueRole.APPROACH && cues.get(1).role == LessonCatalog.CueRole.APPROACH
+                && cues.get(2).role == LessonCatalog.CueRole.ARRIVAL, "arrival has a separate cue role");
 
         int bpm = 73;
         for (AudioRenderer.Feel feel : AudioRenderer.Feel.values()) {
@@ -445,7 +529,7 @@ public final class EngineTest {
                 var chart = lesson.progressionFor(exercise);
                 var arrival = exercise.cues.get(0);
                 check(chart.normalized().equals(charts[i]), "phrase creation uses the chosen ii-V-I");
-                check(exercise.cues.size() == 1 && arrival.arrival && arrival.note.beat == 8
+                check(exercise.cues.size() == 1 && arrival.role == LessonCatalog.CueRole.ARRIVAL && arrival.note.beat == 8
                         && arrival.note.midi == midi[i] && arrival.pitch.equals(pitches[i]), "both phrases land together");
                 check(exercise.melody.contains(arrival.note), "arrival card is the note in the demo");
             }
