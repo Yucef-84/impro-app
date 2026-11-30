@@ -56,6 +56,7 @@ public final class LessonActivity extends Activity {
     private final List<Button> sessionControls = new ArrayList<>();
     private final List<TextView> noteCards = new ArrayList<>();
     private final Button[] exerciseButtons = new Button[2];
+    private final Button[] backingButtons = new Button[2];
     private SharedPreferences progress;
     private LessonCatalog.Lesson lesson;
     private AudioPlayer player;
@@ -64,13 +65,14 @@ public final class LessonActivity extends Activity {
     private LoopingPractice.Segment queuedTempo;
     private ChorusRecorder recorder;
     private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
-    private TextView keyProgression, keyCompletionSummary;
+    private TextView keyProgression, keyCompletionSummary, backingPreview;
     private LinearLayout timedHints, practiceButtons, recordingButtons;
     private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
     private Button feelButton, clickButton, keyButton, recordButton, reviewButton;
     private CheckBox completionCheck, tempoCheck;
     private Switch repeat;
     private int exerciseIndex, bpm, firstBar, endBar, hintMode;
+    private boolean alternateBacking;
     private LessonCatalog.PracticeKey practiceKey = LessonCatalog.PracticeKey.C;
     private AudioRenderer.Feel feel;
     private AudioRenderer.ClickPattern clickPattern;
@@ -132,6 +134,7 @@ public final class LessonActivity extends Activity {
 
         bpm = state == null ? lesson.bpm : state.getInt("bpm", lesson.bpm);
         exerciseIndex = state == null ? 0 : state.getInt("exercise");
+        alternateBacking = state != null && state.getBoolean("alternateBacking");
         if (!lesson.keys.isEmpty()) practiceKey = lesson.keys.get(state == null ? 0 : state.getInt("key"));
         resetRhythm();
         if (state != null) {
@@ -236,11 +239,29 @@ public final class LessonActivity extends Activity {
             exerciseButtons[index].setOnClickListener(view -> {
                 if (exerciseIndex != selected) {
                     exerciseIndex = selected;
-                    resetRhythm();
+                    if (lesson.comparison == null) resetRhythm();
                     updateExercise();
                 }
             });
             sessionControls.add(exerciseButtons[index]);
+        }
+        if (lesson.comparison != null) {
+            backingButtons[0] = button(getString(R.string.lesson_backing_a, lesson.comparison.originalLabel), false);
+            backingButtons[1] = button(getString(R.string.lesson_backing_b, lesson.comparison.alternateLabel), false);
+            add(content, pair(backingButtons[0], backingButtons[1]), 8);
+            for (int index = 0; index < backingButtons.length; index++) {
+                boolean alternate = index == 1;
+                Button choice = backingButtons[index];
+                choice.setOnClickListener(view -> {
+                    if (alternateBacking != alternate) {
+                        alternateBacking = alternate;
+                        updateExercise();
+                    }
+                });
+                sessionControls.add(choice);
+            }
+            backingPreview = text("", 15, TEXT);
+            add(content, backingPreview, 6);
         }
         instruction = text("", 15, TEXT);
         add(content, instruction, 8);
@@ -362,6 +383,15 @@ public final class LessonActivity extends Activity {
         instruction.setText(exercise().instruction);
         MusicTheory.Progression chart = chart();
         int bars = chart.bars.size();
+        if (backingPreview != null) {
+            for (int index = 0; index < backingButtons.length; index++) {
+                boolean selected = alternateBacking == (index == 1);
+                backingButtons[index].setSelected(selected);
+                style(backingButtons[index], selected);
+            }
+            backingPreview.setText(getString(R.string.lesson_backing_preview, lesson.comparison.keyLabel,
+                    displayChordSymbols(chart.normalized().replace(" | ", " → "))));
+        }
         if (keyButton != null) {
             keyButton.setText(getString(R.string.lesson_practice_key, practiceKey.label()));
             String preview = bars > LessonCatalog.BARS_PER_BLUES_SECTION
@@ -505,7 +535,7 @@ public final class LessonActivity extends Activity {
             MusicTheory.Bar bar = chart.bars.get(cue.bar());
             double beat = cue.beat - cue.bar() * LessonCatalog.BEATS_PER_BAR;
             String symbol = displayChordSymbols(bar.atBeat(beat, LessonCatalog.BEATS_PER_BAR).symbol);
-            String timing = chart.bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION
+            String timing = lesson.comparison != null || chart.bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION
                     ? getString(R.string.lesson_note_timing, cue.bar() + 1, cue.beatLabel()) : cue.beatLabel();
             TextView card = text(cue.role.label + " " + cue.pitch + "\n" + symbol + " · " + timing, 14, TEXT);
             card.setGravity(Gravity.CENTER);
@@ -543,7 +573,7 @@ public final class LessonActivity extends Activity {
         }
     }
 
-    private MusicTheory.Progression chart() { return lesson.progressionFor(exercise()); }
+    private MusicTheory.Progression chart() { return lesson.progressionFor(exercise(), alternateBacking); }
 
     private LessonCatalog.Exercise exercise() { return lesson.exerciseFor(exerciseIndex, practiceKey); }
 
@@ -812,6 +842,7 @@ public final class LessonActivity extends Activity {
         state.putInt("firstBar", firstBar);
         state.putInt("endBar", endBar);
         state.putInt("exercise", exerciseIndex);
+        if (lesson.comparison != null) state.putBoolean("alternateBacking", alternateBacking);
         if (!lesson.keys.isEmpty()) state.putInt("key", lesson.keys.indexOf(practiceKey));
         state.putInt("hint", hintMode);
         state.putBoolean("swing", feel == AudioRenderer.Feel.SWING);

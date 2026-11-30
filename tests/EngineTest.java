@@ -15,6 +15,7 @@ public final class EngineTest {
         sparseBluesClicks();
         approachCueTiming();
         acrossBarLineCueTiming();
+        comparedHarmonyResolutions();
         iiVITransposition();
         phraseCreationInNewKeys();
         bluesChorusInNewKeys();
@@ -222,7 +223,7 @@ public final class EngineTest {
                 "second chord change uses the scheduled frame");
         check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
 
-        check(LessonCatalog.ALL.size() == 18, "eighteen lessons are available");
+        check(LessonCatalog.ALL.size() == 21, "twenty-one lessons are available");
         for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
             check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
             check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
@@ -406,6 +407,66 @@ public final class EngineTest {
                     && arrival.isActive(secondBar, secondBar.countInFrames + Math.round(secondBar.framesPerBeat)),
                     "starting mid-phrase excludes the missing G but keeps E on beat two");
         }
+    }
+
+    private static void comparedHarmonyResolutions() {
+        String[] lessons = {"minor-resolution", "secondary-dominant", "tritone-substitution"};
+        String[] keys = {"C단조", "C장조", "C장조"};
+        String[][] charts = {
+                {"Dm7b5 | G7 | Cm7", "Dm7b5 | G7b9 | Cm7"},
+                {"Am7 | Dm7 | G7 | Cmaj7", "A7 | Dm7 | G7 | Cmaj7"},
+                {"Dm7 | G7 | Cmaj7", "Dm7 | Db7 | Cmaj7"}
+        };
+        int[][][] resolutionNotes = {
+                {{75}, {79}}, {{74, 72}, {74, 72}}, {{76}, {76}}
+        };
+        for (int i = 0; i < lessons.length; i++) {
+            var lesson = LessonCatalog.find(lessons[i]);
+            check(lesson.comparison.keyLabel.equals(keys[i]) && lesson.keys.isEmpty(), "both backings use one fixed key");
+            for (int variant = 0; variant < 2; variant++) {
+                var exercise = lesson.exercises.get(variant);
+                var original = lesson.progressionFor(exercise, false);
+                var alternate = lesson.progressionFor(exercise, true);
+                check(original.normalized().equals(charts[i][0]) && alternate.normalized().equals(charts[i][1]),
+                        "the selected A/B backing uses its chart in both exercises");
+                AudioRenderer a = new AudioRenderer(original, lesson.bpm, 4, false, true, 0, original.bars.size(),
+                        true, exercise.melody, exercise.rhythm);
+                AudioRenderer b = new AudioRenderer(alternate, lesson.bpm, 4, false, true, 0, alternate.bars.size(),
+                        true, exercise.melody, exercise.rhythm);
+                check(a.framesPerBeat == b.framesPerBeat && a.totalFrames == b.totalFrames && a.countInFrames == b.countInFrames,
+                        "backing comparison preserves BPM, form and count-in");
+                short[] pcmA = render(a, 513);
+                short[] pcmB = render(b, 1024);
+                int countIn = (int) a.countInFrames;
+                equal(Arrays.copyOf(pcmA, countIn), Arrays.copyOf(pcmB, countIn), "both versions use the same four count-in clicks");
+                check(!Arrays.equals(pcmA, pcmB), "backing comparison changes audible PCM with the same example melody");
+
+                var arrivals = exercise.cues.stream().filter(cue -> cue.role == LessonCatalog.CueRole.RESOLUTION)
+                        .collect(java.util.stream.Collectors.toList());
+                equal(resolutionNotes[i][variant], arrivals.stream().mapToInt(cue -> cue.note.midi).toArray(),
+                        "resolution cards show the lesson's exact target pitches");
+                for (var cue : arrivals) {
+                    check(cue.beatLabel().equals("1박") && exercise.melody.contains(cue.note), "resolution is a melody note on beat one");
+                    long frame = countIn + Math.round(cue.beat * a.framesPerBeat);
+                    check(!cue.isActive(a, frame - 1) && cue.isActive(a, frame)
+                            && !cue.isActive(b, frame - 1) && cue.isActive(b, frame), "both backings resolve at the same frame");
+                    int pitchClass = cue.note.midi % 12;
+                    check(Arrays.stream(original.bars.get(cue.bar()).chords.get(0).midiNotes()).anyMatch(note -> note % 12 == pitchClass)
+                            && Arrays.stream(alternate.bars.get(cue.bar()).chords.get(0).midiNotes()).anyMatch(note -> note % 12 == pitchClass),
+                            "the resolution lands on a chord tone in both backings");
+                }
+            }
+        }
+        var minor = LessonCatalog.find(lessons[0]);
+        check(minor.exercises.get(1).melody.stream().anyMatch(note -> note.beat == 7.5 && note.midi == 80),
+                "minor variation approaches G from A flat");
+        var dominant = LessonCatalog.find(lessons[1]);
+        check(dominant.exercises.get(1).melody.stream().anyMatch(note -> note.beat == 3.5 && note.midi == 73)
+                && dominant.exercises.get(1).melody.stream().anyMatch(note -> note.beat == 11.5 && note.midi == 71),
+                "applied dominant phrase uses C sharp and B on the preceding swung eighths");
+        var tritone = LessonCatalog.find(lessons[2]);
+        equal(new int[]{2, 1, 0}, tritone.comparison.alternate.bars.stream().mapToInt(bar -> bar.chords.get(0).bass).toArray(),
+                "the substituted backing has a chromatically descending bass");
     }
 
     private static void approachCueTiming() {

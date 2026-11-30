@@ -56,16 +56,16 @@ public class LessonActivityTest {
         if (screen != null) screen.pause().stop().destroy();
     }
 
-    @Test public void opensAllEighteenLessonsFromTheEditor() {
+    @Test public void opensAllTwentyOneLessonsFromTheEditor() {
         ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
         assertTrue(label(editor.get(), "레슨").performClick());
         Intent library = shadowOf(editor.get()).getNextStartedActivity();
         assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
         editor.pause().stop().destroy();
         screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
-        assertNotNull(label(screen.get(), "0 / 18개 완료"));
+        assertNotNull(label(screen.get(), "0 / 21개 완료"));
         assertNotNull(label(screen.get(), "중급 · 9–16레슨"));
-        assertNotNull(label(screen.get(), "고급 · 17–18레슨"));
+        assertNotNull(label(screen.get(), "고급 · 17–21레슨"));
         int number = 1;
         for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
             press(number + ". " + entry.title);
@@ -124,7 +124,7 @@ public class LessonActivityTest {
         press("레슨 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 18개 완료"));
+        assertNotNull(label(screen.get(), "1 / 21개 완료"));
         close();
         open("one-note");
         assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
@@ -347,6 +347,69 @@ public class LessonActivityTest {
         assertEquals(View.VISIBLE, label(screen.get(), "도착음 E\nCmaj7 · 2박").getVisibility());
     }
 
+    @Test public void playsTheSelectedMinorBackingAndHighlightsItsResolution() {
+        open("minor-resolution");
+        assertTrue(label(screen.get(), "A · G7").isSelected());
+        assertNotNull(label(screen.get(), "C단조\nDm7♭5 → G7 → Cm7"));
+        assertNotNull(label(screen.get(), "해결음 E♭\nCm7 · 3마디 1박"));
+        press("B · G7♭9");
+        assertNotNull(label(screen.get(), "C단조\nDm7♭5 → G7♭9 → Cm7"));
+        press("바꿔 보기");
+        TextView approach = label(screen.get(), "접근음 A♭\nG7♭9 · 2마디 4&");
+        TextView resolution = label(screen.get(), "해결음 G\nCm7 · 3마디 1박");
+        assertNotNull(approach);
+        assertNotNull(resolution);
+        press("예시 듣기");
+        assertFalse(label(screen.get(), "A · G7").isEnabled());
+        AudioRenderer timeline = ReflectionHelpers.getField(screen.get(), "renderer");
+        showPlaybackFrame(timeline.countInFrames + Math.round((7 + 2.0 / 3) * timeline.framesPerBeat));
+        assertNotNull(label(screen.get(), "G7♭9"));
+        assertTrue(approach.isSelected());
+        assertFalse(resolution.isSelected());
+        showPlaybackFrame(timeline.countInFrames + Math.round(8 * timeline.framesPerBeat));
+        assertTrue(resolution.isSelected());
+        assertFalse(approach.isSelected());
+        assertNotNull(label(screen.get(), "3마디 · 1 / 4박"));
+        press("예시 정지");
+        assertFalse(resolution.isSelected());
+    }
+
+    @Test public void comparesSecondaryDominantsAtTheSameTempoRhythmAndRange() {
+        open("secondary-dominant");
+        assertNotNull(label(screen.get(), "C장조\nAm7 → Dm7 → G7 → Cmaj7"));
+        press("+");
+        press("클릭 · 매 박");
+        choose(2);
+        press("구간 · 1–4마디");
+        choose(6); // 2–4마디
+        press("B · A7");
+        assertNotNull(label(screen.get(), "C장조\nA7 → Dm7 → G7 → Cmaj7"));
+        press("바꿔 보기");
+        screen.recreate();
+        assertTrue(label(screen.get(), "B · A7").isSelected());
+        assertTrue(label(screen.get(), "바꿔 보기").isSelected());
+        assertNotNull(label(screen.get(), "76 BPM"));
+        assertNotNull(label(screen.get(), "클릭 · 2박만"));
+        assertNotNull(label(screen.get(), "구간 · 2–4마디"));
+        assertNotNull(label(screen.get(), "해결음 D\nDm7 · 2마디 1박"));
+        assertNotNull(label(screen.get(), "해결음 C\nCmaj7 · 4마디 1박"));
+        press("A · Am7");
+        assertTrue(label(screen.get(), "바꿔 보기").isSelected());
+        assertNotNull(label(screen.get(), "76 BPM"));
+        assertNotNull(label(screen.get(), "구간 · 2–4마디"));
+    }
+
+    @Test public void updatesTheTritoneApproachChordAndKeepsTheResolution() {
+        open("tritone-substitution");
+        assertNotNull(label(screen.get(), "접근음 F\nG7 · 2마디 4&"));
+        assertNotNull(label(screen.get(), "해결음 E\nCmaj7 · 3마디 1박"));
+        press("B · D♭7");
+        assertNotNull(label(screen.get(), "C장조\nDm7 → D♭7 → Cmaj7"));
+        assertNotNull(label(screen.get(), "접근음 F\nD♭7 · 2마디 4&"));
+        assertNotNull(label(screen.get(), "해결음 E\nCmaj7 · 3마디 1박"));
+        assertNull(label(screen.get(), "접근음 F\nG7 · 2마디 4&"));
+    }
+
     @Test public void switchesPracticeKeysAndRestoresTheSelectedKeyAndRange() {
         open("transpose-ii-v-i");
         assertNotNull(label(screen.get(), "Dm7 → G7 → Cmaj7"));
@@ -431,7 +494,7 @@ public class LessonActivityTest {
         press("B♭장조 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 18개 완료"));
+        assertNotNull(label(screen.get(), "1 / 21개 완료"));
         assertNotNull(label(screen.get(), "완료\nF장조 완료 · B♭장조 연습 전"));
     }
 
@@ -475,7 +538,7 @@ public class LessonActivityTest {
         press("B♭장조 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "0 / 18개 완료"));
+        assertNotNull(label(screen.get(), "0 / 21개 완료"));
         assertNotNull(label(screen.get(), "완료 전\nC장조 연습 전 · F장조 완료 · B♭장조 완료"));
         close();
         open("blues-in-two-keys");
@@ -486,7 +549,7 @@ public class LessonActivityTest {
         press("F장조 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 18개 완료"));
+        assertNotNull(label(screen.get(), "1 / 21개 완료"));
         assertNotNull(label(screen.get(), "완료\nC장조 완료 · F장조 연습 전 · B♭장조 완료"));
     }
 

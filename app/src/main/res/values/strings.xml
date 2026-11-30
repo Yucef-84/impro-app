@@ -7,6 +7,9 @@
     <string name="lesson_progress_with_keys">%1$s\n%2$s</string>
     <string name="lesson_note_timing">%1$d마디 %2$s</string>
     <string name="lesson_click_pattern">클릭 · %1$s</string>
+    <string name="lesson_backing_a">A · %1$s</string>
+    <string name="lesson_backing_b">B · %1$s</string>
+    <string name="lesson_backing_preview">%1$s\n%2$s</string>
     <string name="lesson_tempo">%1$d BPM</string>
     <string name="lesson_raise_tempo">안정적으로 연주했어요 · 다음 반복 +4 BPM</string>
     <string name="lesson_queued_tempo">%1$d회차부터 %2$d BPM</string>

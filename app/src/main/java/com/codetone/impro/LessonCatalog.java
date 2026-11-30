@@ -184,7 +184,10 @@ final class LessonCatalog {
             phraseCreationLesson(),
             bluesInTwoKeysLesson(),
             sparseBluesClickLesson(),
-            acrossBarLineLesson()
+            acrossBarLineLesson(),
+            minorResolutionLesson(),
+            secondaryDominantLesson(),
+            tritoneSubstitutionLesson()
     ));
 
     private LessonCatalog() {}
@@ -331,11 +334,47 @@ final class LessonCatalog {
                 "같은 템포에서 두 버전을 연주하고, 녹음에서 E가 1박과 2박에 들어오는 차이를 구분했나요?");
     }
 
+    private static Lesson minorResolutionLesson() {
+        return new Lesson("minor-resolution", "단조 ii–V–i에서 해결하기",
+                "C단조에서 두 가지 해결음을 익히고 G7과 G7♭9를 비교합니다.", 72,
+                new BackingComparison("C단조", "G7", "Dm7♭5 | G7 | Cm7", "G7♭9", "Dm7♭5 | G7♭9 | Cm7"),
+                approachExercise("첫 두 코드에서 F를 연주하고 Cm7 첫 박에서 E♭으로 내려오세요. 반주 A와 B에서 같은 선율을 듣습니다.",
+                        Arrays.asList(note(0, 2, 77), note(4, 2, 77)), resolution(8, 75, "E♭")),
+                approachExercise("이번에는 두 번째 마디 4&에서 A♭을 연주하고, Cm7 첫 박에서 G로 해결하세요. B에서는 반주에도 A♭이 들어 있습니다.",
+                        Collections.singletonList(note(0, 2, 77)), approach(7.5, 80, "A♭"), resolution(8, 79, "G")),
+                "힌트를 숨긴 뒤 F–F–E♭과 A♭–G를 연주하고, 두 번 모두 Cm7의 첫 박에 도착했나요?");
+    }
+
+    private static Lesson secondaryDominantLesson() {
+        return new Lesson("secondary-dominant", "세컨더리 도미넌트 듣기",
+                "C장조에서 첫 코드를 A7으로 바꾸고 Dm7로 향하는 소리를 듣습니다.", 72,
+                new BackingComparison("C장조", "Am7", "Am7 | Dm7 | G7 | Cmaj7",
+                        "A7", "A7 | Dm7 | G7 | Cmaj7"),
+                approachExercise("같은 선율을 A와 B에서 들어 보세요. Dm7과 Cmaj7의 첫 박에서 각각 D와 C에 도착합니다.",
+                        Arrays.asList(note(3.5, .5, 76), note(11.5, .5, 71)),
+                        resolution(4, 74, "D"), resolution(12, 72, "C")),
+                approachExercise("반주 B를 고르고 A7의 C♯에서 Dm7의 D로, G7의 B에서 Cmaj7의 C로 연주하세요. 두 접근음은 앞 마디 4&에 놓습니다.",
+                        Arrays.asList(note(3.5, .5, 73), note(11.5, .5, 71)),
+                        resolution(4, 74, "D"), resolution(12, 72, "C")),
+                "짧은 프레이즈 안에서 C♯–D와 B–C를 연결하고, 두 도착음을 제 박에 연주했나요?");
+    }
+
+    private static Lesson tritoneSubstitutionLesson() {
+        return new Lesson("tritone-substitution", "트라이톤 대리에서도 목표음 유지하기",
+                "G7과 D♭7을 바꿔 듣고 두 반주에서 같은 F–E를 연주합니다.", 72,
+                new BackingComparison("C장조", "G7", "Dm7 | G7 | Cmaj7", "D♭7", "Dm7 | D♭7 | Cmaj7"),
+                approachExercise("A와 B에서 같은 프레이즈를 들어 보세요. 두 번째 마디 4&에 F를 연주하고 Cmaj7 첫 박에 E로 내려옵니다.",
+                        Collections.singletonList(note(0, 2, 77)), approach(7.5, 77, "F"), resolution(8, 76, "E")),
+                approachExercise("B에서 베이스가 D–D♭–C로 내려가는 것을 들으세요. 앞부분의 리듬을 바꿔도 마지막 F–E의 박은 유지합니다.",
+                        Arrays.asList(note(1, .5, 74), note(2, 1, 77)), approach(7.5, 77, "F"), resolution(8, 76, "E")),
+                "G7과 D♭7 반주에서 같은 F–E 프레이즈로 Cmaj7 첫 박에 도착했나요?");
+    }
+
     private static Lesson keyedLesson(String id, String title, String goal, int bpm, boolean repeatByDefault,
             String completion, CompletionRule completionRule, Map<PracticeKey, List<Exercise>> keyedExercises) {
         List<Exercise> firstKey = keyedExercises.values().iterator().next();
         return new Lesson(id, title, goal, bpm, firstKey.get(0).progression, repeatByDefault,
-                firstKey, completion, completionRule, keyedExercises);
+                firstKey, completion, completionRule, keyedExercises, null);
     }
 
     private static MusicTheory.Progression iiVI(PracticeKey key) {
@@ -375,6 +414,10 @@ final class LessonCatalog {
         return new NoteCue(note(4, 2, 76), "E", CueRole.ARRIVAL);
     }
 
+    private static NoteCue resolution(double beat, int midi, String pitch) {
+        return new NoteCue(note(beat, 2, midi), pitch, CueRole.RESOLUTION);
+    }
+
     private static String[][] singleTargets(String[] targets) {
         String[][] perBar = new String[targets.length][];
         for (int i = 0; i < targets.length; i++) perBar[i] = new String[]{targets[i]};
@@ -406,6 +449,22 @@ final class LessonCatalog {
 
     enum CompletionRule { LESSON, ANY_KEY, C_AND_ANOTHER_KEY }
 
+    static final class BackingComparison {
+        final String keyLabel, originalLabel, alternateLabel;
+        final MusicTheory.Progression original, alternate;
+
+        BackingComparison(String keyLabel, String originalLabel, String original,
+                String alternateLabel, String alternate) {
+            this.keyLabel = keyLabel;
+            this.originalLabel = originalLabel;
+            this.alternateLabel = alternateLabel;
+            this.original = MusicTheory.parse(original);
+            this.alternate = MusicTheory.parse(alternate);
+            if (this.original.bars.size() != this.alternate.bars.size())
+                throw new IllegalArgumentException("비교 반주의 마디 수가 같아야 합니다.");
+        }
+    }
+
     enum PracticeKey {
         C("C", 0), F("F", 5), B_FLAT("B♭", -2);
 
@@ -430,6 +489,7 @@ final class LessonCatalog {
         final List<Exercise> exercises;
         final List<PracticeKey> keys;
         final CompletionRule completionRule;
+        final BackingComparison comparison;
         private final Map<PracticeKey, List<Exercise>> keyedExercises;
 
         Lesson(String id, String title, String goal, int bpm, String progression,
@@ -441,12 +501,19 @@ final class LessonCatalog {
                 Exercise follow, Exercise vary, String completion) {
             this(id, title, goal, bpm, MusicTheory.parse(progression), repeatByDefault,
                     Collections.unmodifiableList(Arrays.asList(follow, vary)), completion, CompletionRule.LESSON,
-                    Collections.emptyMap());
+                    Collections.emptyMap(), null);
+        }
+
+        Lesson(String id, String title, String goal, int bpm, BackingComparison comparison,
+                Exercise follow, Exercise vary, String completion) {
+            this(id, title, goal, bpm, comparison.original, true,
+                    Collections.unmodifiableList(Arrays.asList(follow, vary)), completion, CompletionRule.LESSON,
+                    Collections.emptyMap(), comparison);
         }
 
         private Lesson(String id, String title, String goal, int bpm, MusicTheory.Progression progression,
                 boolean repeatByDefault, List<Exercise> exercises, String completion, CompletionRule completionRule,
-                Map<PracticeKey, List<Exercise>> keyedExercises) {
+                Map<PracticeKey, List<Exercise>> keyedExercises, BackingComparison comparison) {
             this.id = id;
             this.title = title;
             this.goal = goal;
@@ -456,6 +523,7 @@ final class LessonCatalog {
             this.exercises = exercises;
             this.completion = completion;
             this.completionRule = completionRule;
+            this.comparison = comparison;
             this.keyedExercises = Collections.unmodifiableMap(keyedExercises);
             this.keys = Collections.unmodifiableList(new ArrayList<>(keyedExercises.keySet()));
         }
@@ -467,6 +535,10 @@ final class LessonCatalog {
         MusicTheory.Progression progressionFor(Exercise exercise) {
             MusicTheory.Progression alternative = exercise.progression;
             return alternative == null ? progression : alternative;
+        }
+
+        MusicTheory.Progression progressionFor(Exercise exercise, boolean alternateBacking) {
+            return alternateBacking && comparison != null ? comparison.alternate : progressionFor(exercise);
         }
 
         Exercise exerciseFor(int exerciseIndex, PracticeKey key) {
@@ -494,7 +566,7 @@ final class LessonCatalog {
     }
 
     enum CueRole {
-        APPROACH("접근음"), ARRIVAL("도착음"), START("시작"), HOLD("유지");
+        APPROACH("접근음"), ARRIVAL("도착음"), START("시작"), HOLD("유지"), RESOLUTION("해결음");
 
         final String label;
 
