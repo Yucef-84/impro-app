@@ -14,6 +14,8 @@ public final class EngineTest {
         swingTimingAndBackbeat();
         approachCueTiming();
         iiVITransposition();
+        phraseCreationInNewKeys();
+        bluesChorusInNewKeys();
         System.out.println("PASS: " + checks + " engine checks");
     }
 
@@ -217,7 +219,7 @@ public final class EngineTest {
                 "second chord change uses the scheduled frame");
         check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
 
-        check(LessonCatalog.ALL.size() == 14, "fourteen lessons are available");
+        check(LessonCatalog.ALL.size() == 16, "sixteen lessons are available");
         for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
             check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
             check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
@@ -420,6 +422,83 @@ public final class EngineTest {
                         "both transposed cues sound in the example");
                 if (variant == 0) {
                     if (previousBacking != null) check(!Arrays.equals(previousBacking, backing), "new key changes backing audio");
+                    previousBacking = backing;
+                }
+            }
+        }
+    }
+
+    private static void phraseCreationInNewKeys() {
+        var lesson = LessonCatalog.find("create-ii-v-i-phrase");
+        check(lesson.keys.equals(java.util.List.of(LessonCatalog.PracticeKey.F, LessonCatalog.PracticeKey.B_FLAT)),
+                "phrase creation offers F and Bb");
+        String[] charts = {"Gm7 | C7 | Fmaj7", "Cm7 | F7 | Bbmaj7"};
+        String[] pitches = {"A", "D"};
+        int[] midi = {81, 74};
+        for (int i = 0; i < lesson.keys.size(); i++) {
+            var follow = lesson.exerciseFor(0, lesson.keys.get(i));
+            var vary = lesson.exerciseFor(1, lesson.keys.get(i));
+            check(follow.melody.get(0).beat != vary.melody.get(0).beat && follow.melody.size() != vary.melody.size(),
+                    "phrase examples change the starting beat and number of notes");
+            for (var exercise : java.util.List.of(follow, vary)) {
+                var chart = lesson.progressionFor(exercise);
+                var arrival = exercise.cues.get(0);
+                check(chart.normalized().equals(charts[i]), "phrase creation uses the chosen ii-V-I");
+                check(exercise.cues.size() == 1 && arrival.arrival && arrival.note.beat == 8
+                        && arrival.note.midi == midi[i] && arrival.pitch.equals(pitches[i]), "both phrases land together");
+                check(exercise.melody.contains(arrival.note), "arrival card is the note in the demo");
+            }
+        }
+    }
+
+    private static void bluesChorusInNewKeys() {
+        var lesson = LessonCatalog.find("blues-in-two-keys");
+        check(lesson.keys.equals(java.util.List.of(LessonCatalog.PracticeKey.C, LessonCatalog.PracticeKey.F,
+                LessonCatalog.PracticeKey.B_FLAT)), "blues begins in C and offers F and Bb");
+        check(!lesson.repeatByDefault, "blues defaults to a single chorus");
+        String[][] chordNames = {{"C7", "F7", "G7"}, {"F7", "Bb7", "C7"}, {"Bb7", "Eb7", "F7"}};
+        int[] form = {0, 1, 0, 0, 1, 1, 0, 0, 2, 1, 0, 2};
+        String[][] pitches = {{"A♯", "B"}, {"D♯", "E"}, {"G♯", "A"}};
+        int[] midi = {71, 76, 69};
+        short[] previousBacking = null;
+        for (int i = 0; i < lesson.keys.size(); i++) {
+            for (int variant = 0; variant < lesson.exercises.size(); variant++) {
+                var exercise = lesson.exerciseFor(variant, lesson.keys.get(i));
+                var chart = lesson.progressionFor(exercise);
+                check(chart.bars.size() == form.length, "all keys have twelve bars");
+                for (int bar = 0; bar < form.length; bar++) {
+                    check(chart.bars.get(bar).label().equals(chordNames[i][form[bar]]), "transposed blues retains the full form");
+                }
+                for (int restStart : new int[]{4, 20, 36}) {
+                    check(exercise.melody.stream().noneMatch(note -> note.beat < restStart + 4 && note.beat + note.length > restStart),
+                            "example leaves a full bar of rest in each section");
+                }
+                var lower = exercise.cues.get(0);
+                var arrival = exercise.cues.get(1);
+                check(lower.note.beat == 31.5 && lower.pitch.equals(pitches[i][0]) && lower.note.midi == midi[i] - 1,
+                        "the chromatic pickup in bar eight transposes");
+                check(arrival.note.beat == 32 && arrival.pitch.equals(pitches[i][1]) && arrival.note.midi == midi[i]
+                        && arrival.note.midi % 12 == (chart.bars.get(8).chords.get(0).root + 4) % 12,
+                        "the pickup resolves to the third on bar nine's downbeat");
+                var practice = new AudioRenderer(chart, lesson.bpm, 4, lesson.repeatByDefault, true, 0, form.length,
+                        true, java.util.List.of(), exercise.rhythm);
+                var example = new AudioRenderer(chart, lesson.bpm, 4, false, true, 0, form.length,
+                        true, exercise.melody, exercise.rhythm);
+                int downbeat = (int) example.countInFrames;
+                int pickup = downbeat + (int) Math.round((31 + 2.0 / 3) * example.framesPerBeat);
+                int landing = downbeat + (int) Math.round(32 * example.framesPerBeat);
+                check(example.beatAt(0) == -4 && example.beatAt(downbeat) == 0
+                        && practice.totalFrames == Math.round(48 * example.framesPerBeat), "fresh count-in and exactly one chorus");
+                check(!example.isNoteActive(lower.note, pickup - 1) && example.isNoteActive(lower.note, pickup)
+                        && !example.isNoteActive(lower.note, landing) && example.isNoteActive(arrival.note, landing),
+                        "both notes display at their performance beats");
+                short[] backing = render(practice, 1024);
+                short[] demo = render(example, 513);
+                equal(Arrays.copyOf(backing, downbeat), Arrays.copyOf(demo, downbeat), "backing and example start with the same count-in");
+                check(practice.render(new short[1], 0, 1) == 0, "backing stops at the end of its chorus");
+                check(!Arrays.equals(backing, demo), "blues example adds melody to its backing");
+                if (variant == 0) {
+                    if (previousBacking != null) check(!Arrays.equals(previousBacking, backing), "new blues key changes accompaniment");
                     previousBacking = backing;
                 }
             }

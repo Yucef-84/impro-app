@@ -178,7 +178,9 @@ final class LessonCatalog {
                             Arrays.asList(note(.5, .5, 74), note(1, 1, 71)),
                             approach(3, 77, "F"), approach(3.5, 75, "D♯"), arrival()),
                     "프레이즈 앞부분을 바꾼 뒤에도 두 접근음을 지나 둘째 마디 첫 박에 도착했나요?"),
-            transpositionLesson()
+            transpositionLesson(),
+            phraseCreationLesson(),
+            bluesInTwoKeysLesson()
     ));
 
     private LessonCatalog() {}
@@ -209,36 +211,115 @@ final class LessonCatalog {
         return approachExercise(null, instruction, opening, cues);
     }
 
+    private static Lesson transpositionLesson() {
+        AudioRenderer.MelodyNote[] followOpening = {note(0, 2, 77), note(4, 2, 77)};
+        AudioRenderer.MelodyNote[] varyOpening = {note(1, .5, 77), note(1.5, .5, 74), note(5, 1, 77)};
+        NoteCue approach = approach(7.5, 75, "D♯");
+        NoteCue arrival = new NoteCue(note(8, 2, 76), "E", true);
+        Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
+        for (PracticeKey key : PracticeKey.values()) {
+            MusicTheory.Progression chart = iiVI(key);
+            exercises.put(key, Collections.unmodifiableList(Arrays.asList(
+                    transposedExercise(key, chart,
+                            "C에서 듣고 따라 한 뒤 F와 B♭으로 옮기세요. V7의 4&에 아래 반음을 넣고, Imaj7 첫 박에 3음으로 도착합니다.",
+                            followOpening, approach, arrival),
+                    transposedExercise(key, chart,
+                            "다른 키를 골라 ii–V의 앞부분 리듬을 바꿔 보세요. 익숙해지면 힌트를 숨기고 같은 박에 도착합니다.",
+                            varyOpening, approach, arrival))));
+        }
+        return keyedLesson("transpose-ii-v-i", "같은 연결을 C·F·B♭으로 옮기기",
+                "ii–V–I의 마지막 두 음을 다른 조에서도 같은 박에 맞춰 연주합니다.", 72, true,
+                "C·F·B♭에서 각각 Imaj7의 3음을 찾고, 아래 반음에서 첫 박으로 이어 연주했나요?",
+                CompletionRule.LESSON, exercises);
+    }
+
+    private static Lesson phraseCreationLesson() {
+        AudioRenderer.MelodyNote[] firstPhrase = {
+                note(0, .5, 77), note(.5, .5, 76), note(1, 1, 74), note(4.5, .5, 74), note(5, 1, 71)
+        };
+        AudioRenderer.MelodyNote[] secondPhrase = {
+                note(1.5, .5, 77), note(2, 1, 74), note(5, .5, 71), note(6, 1, 74)
+        };
+        NoteCue arrival = new NoteCue(note(8, 2, 76), "E", true);
+        Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
+        for (PracticeKey key : Arrays.asList(PracticeKey.F, PracticeKey.B_FLAT)) {
+            MusicTheory.Progression chart = iiVI(key);
+            exercises.put(key, Collections.unmodifiableList(Arrays.asList(
+                    transposedExercise(key, chart,
+                            "Imaj7 첫 박에 놓을 목표음 하나를 정하세요. 카드의 3음으로 시작해도 됩니다. 반주 위에서 ii–V에 넣을 음과 쉼을 직접 골라 짧은 프레이즈를 만드세요.",
+                            firstPhrase, arrival),
+                    transposedExercise(key, chart,
+                            "같은 키와 목표음을 유지하고, 시작 박이나 음의 개수를 바꿔 두 번째 프레이즈를 만드세요. 두 프레이즈 모두 셋째 마디 첫 박에 도착하세요.",
+                            secondPhrase, arrival))));
+        }
+        return keyedLesson("create-ii-v-i-phrase", "새 키에서 내 프레이즈 만들기",
+                "F 또는 B♭의 ii–V–I에서 같은 목표음에 닿는 두 프레이즈를 만듭니다.", 72, true,
+                "이 키에서 서로 다른 두 프레이즈를 만들고, 둘 다 같은 목표음에 맞춰 첫 박에 도착했나요?",
+                CompletionRule.ANY_KEY, exercises);
+    }
+
+    private static Lesson bluesInTwoKeysLesson() {
+        AudioRenderer.MelodyNote[] follow = {
+                note(0, 1, 72), note(1.5, .5, 75), note(2, 1, 79),
+                note(16, 1, 72), note(17.5, .5, 75), note(18, 1, 79),
+                note(24, 1, 72), note(25.5, .5, 75), note(26, 1, 81),
+                note(40, 2, 72), note(46, 1, 71)
+        };
+        AudioRenderer.MelodyNote[] vary = {
+                note(.5, .5, 72), note(1, 1, 75), note(3, .5, 79),
+                note(16.5, .5, 72), note(17, 1, 75), note(19, .5, 79),
+                note(24.5, .5, 72), note(25, 1, 75), note(26, .5, 81),
+                note(41, 1, 75), note(42, 1, 72), note(46, 1, 71)
+        };
+        int ninthBar = 8 * BEATS_PER_BAR;
+        NoteCue approach = approach(ninthBar - .5, 70, "A♯");
+        NoteCue arrival = new NoteCue(note(ninthBar, 2, 71), "B", true);
+        Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
+        for (PracticeKey key : PracticeKey.values()) {
+            MusicTheory.Progression chart = MusicTheory.parse(
+                    MusicTheory.blues(key.tonic, key.transposePitch("F"), key.transposePitch("G")));
+            exercises.put(key, Collections.unmodifiableList(Arrays.asList(
+                    transposedExercise(key, chart,
+                            "먼저 C에서 12마디를 연주하세요. 짧은 모티브를 1·5마디에 반복하고 한 번 변형합니다. 한 마디를 의도적으로 쉬고, 8마디 4&의 반음에서 9마디 첫 박으로 이어 보세요.",
+                            follow, approach, arrival),
+                    transposedExercise(key, chart,
+                            "F 또는 B♭으로 바꿔 한 코러스를 연주하세요. 모티브 반복·변형, 반음 접근 한 번, 한 마디 쉼을 넣으세요. 끝난 뒤 박·목표음·프레이즈 중 다음에 고칠 한 가지를 정합니다.",
+                            vary, approach, arrival))));
+        }
+        return keyedLesson("blues-in-two-keys", "두 키에서 블루스 한 코러스씩",
+                "C 블루스 한 코러스를 연주하고, F 또는 B♭에서 12마디를 다시 연주합니다.", 76, false,
+                "12마디를 끝까지 유지했나요? C와 함께 F·B♭ 중 한 키를 체크하면 레슨이 완료됩니다.",
+                CompletionRule.C_AND_ANOTHER_KEY, exercises);
+    }
+
+    private static Lesson keyedLesson(String id, String title, String goal, int bpm, boolean repeatByDefault,
+            String completion, CompletionRule completionRule, Map<PracticeKey, List<Exercise>> keyedExercises) {
+        List<Exercise> firstKey = keyedExercises.values().iterator().next();
+        return new Lesson(id, title, goal, bpm, firstKey.get(0).progression, repeatByDefault,
+                firstKey, completion, completionRule, keyedExercises);
+    }
+
+    private static MusicTheory.Progression iiVI(PracticeKey key) {
+        return MusicTheory.parse(key.transposePitch("D") + "m7 | " + key.transposePitch("G") + "7 | " + key.tonic + "maj7");
+    }
+
+    private static Exercise transposedExercise(PracticeKey key, MusicTheory.Progression chart, String instruction,
+            AudioRenderer.MelodyNote[] phrase, NoteCue... cues) {
+        NoteCue[] shifted = new NoteCue[cues.length];
+        for (int i = 0; i < cues.length; i++) {
+            NoteCue cue = cues[i];
+            shifted[i] = new NoteCue(transpose(cue.note, key.semitones), key.transposePitch(cue.pitch), cue.arrival);
+        }
+        return approachExercise(chart, instruction, Arrays.asList(transpose(phrase, key.semitones)), shifted);
+    }
+
     private static Exercise approachExercise(MusicTheory.Progression progression, String instruction,
-            List<AudioRenderer.MelodyNote> opening, NoteCue... cues) {
-        List<AudioRenderer.MelodyNote> melody = new ArrayList<>(opening);
+            List<AudioRenderer.MelodyNote> phrase, NoteCue... cues) {
+        List<AudioRenderer.MelodyNote> melody = new ArrayList<>(phrase);
         for (NoteCue cue : cues) melody.add(cue.note);
         return new Exercise(instruction, progression, new AudioRenderer.Rhythm(SWING, EVERY_BEAT, true),
                 Collections.emptyList(), Collections.unmodifiableList(melody),
                 Collections.unmodifiableList(Arrays.asList(cues)));
-    }
-
-    private static Lesson transpositionLesson() {
-        AudioRenderer.MelodyNote[] followOpening = {note(0, 2, 77), note(4, 2, 77)};
-        AudioRenderer.MelodyNote[] varyOpening = {note(1, .5, 77), note(1.5, .5, 74), note(5, 1, 77)};
-        Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
-        for (PracticeKey key : PracticeKey.values()) {
-            MusicTheory.Progression chart = MusicTheory.parse(key.transposePitch("D") + "m7 | "
-                    + key.transposePitch("G") + "7 | " + key.tonic + "maj7");
-            NoteCue approach = approach(7.5, 75 + key.semitones, key.transposePitch("D♯"));
-            NoteCue arrival = new NoteCue(note(8, 2, 76 + key.semitones), key.transposePitch("E"), true);
-            exercises.put(key, Collections.unmodifiableList(Arrays.asList(
-                    approachExercise(chart,
-                            "C에서 듣고 따라 한 뒤 F와 B♭으로 옮기세요. V7의 4&에 아래 반음을 넣고, Imaj7 첫 박에 3음으로 도착합니다.",
-                            Arrays.asList(transpose(followOpening, key.semitones)), approach, arrival),
-                    approachExercise(chart,
-                            "다른 키를 골라 ii–V의 앞부분 리듬을 바꿔 보세요. 익숙해지면 힌트를 숨기고 같은 박에 도착합니다.",
-                            Arrays.asList(transpose(varyOpening, key.semitones)), approach, arrival))));
-        }
-        return new Lesson("transpose-ii-v-i", "같은 연결을 C·F·B♭으로 옮기기",
-                "ii–V–I의 마지막 두 음을 다른 조에서도 같은 박에 맞춰 연주합니다.", 72,
-                exercises.get(PracticeKey.C).get(0).progression, true, exercises.get(PracticeKey.C),
-                "C·F·B♭에서 각각 Imaj7의 3음을 찾고, 아래 반음에서 첫 박으로 이어 연주했나요?", exercises);
     }
 
     private static NoteCue approach(double beat, int midi, String pitch) {
@@ -270,12 +351,15 @@ final class LessonCatalog {
 
     private static AudioRenderer.MelodyNote[] transpose(AudioRenderer.MelodyNote[] phrase, int semitones) {
         AudioRenderer.MelodyNote[] transposed = new AudioRenderer.MelodyNote[phrase.length];
-        for (int i = 0; i < phrase.length; i++) {
-            AudioRenderer.MelodyNote source = phrase[i];
-            transposed[i] = note(source.beat, source.length, source.midi + semitones);
-        }
+        for (int i = 0; i < phrase.length; i++) transposed[i] = transpose(phrase[i], semitones);
         return transposed;
     }
+
+    private static AudioRenderer.MelodyNote transpose(AudioRenderer.MelodyNote source, int semitones) {
+        return note(source.beat, source.length, source.midi + semitones);
+    }
+
+    enum CompletionRule { LESSON, ANY_KEY, C_AND_ANOTHER_KEY }
 
     enum PracticeKey {
         C("C", 0), F("F", 5), B_FLAT("B♭", -2);
@@ -300,6 +384,7 @@ final class LessonCatalog {
         final MusicTheory.Progression progression;
         final List<Exercise> exercises;
         final List<PracticeKey> keys;
+        final CompletionRule completionRule;
         private final Map<PracticeKey, List<Exercise>> keyedExercises;
 
         Lesson(String id, String title, String goal, int bpm, String progression,
@@ -310,11 +395,12 @@ final class LessonCatalog {
         Lesson(String id, String title, String goal, int bpm, String progression, boolean repeatByDefault,
                 Exercise follow, Exercise vary, String completion) {
             this(id, title, goal, bpm, MusicTheory.parse(progression), repeatByDefault,
-                    Collections.unmodifiableList(Arrays.asList(follow, vary)), completion, Collections.emptyMap());
+                    Collections.unmodifiableList(Arrays.asList(follow, vary)), completion, CompletionRule.LESSON,
+                    Collections.emptyMap());
         }
 
         private Lesson(String id, String title, String goal, int bpm, MusicTheory.Progression progression,
-                boolean repeatByDefault, List<Exercise> exercises, String completion,
+                boolean repeatByDefault, List<Exercise> exercises, String completion, CompletionRule completionRule,
                 Map<PracticeKey, List<Exercise>> keyedExercises) {
             this.id = id;
             this.title = title;
@@ -324,12 +410,13 @@ final class LessonCatalog {
             this.progression = progression;
             this.exercises = exercises;
             this.completion = completion;
+            this.completionRule = completionRule;
             this.keyedExercises = Collections.unmodifiableMap(keyedExercises);
             this.keys = Collections.unmodifiableList(new ArrayList<>(keyedExercises.keySet()));
         }
 
         MusicTheory.Progression progressionFor(int exerciseIndex) {
-            return progressionFor(exerciseFor(exerciseIndex, PracticeKey.C));
+            return progressionFor(exercises.get(exerciseIndex));
         }
 
         MusicTheory.Progression progressionFor(Exercise exercise) {

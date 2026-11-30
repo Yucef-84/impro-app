@@ -49,15 +49,15 @@ public class LessonActivityTest {
         if (screen != null) screen.pause().stop().destroy();
     }
 
-    @Test public void opensAllFourteenLessonsFromTheEditor() {
+    @Test public void opensAllSixteenLessonsFromTheEditor() {
         ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
         assertTrue(label(editor.get(), "레슨").performClick());
         Intent library = shadowOf(editor.get()).getNextStartedActivity();
         assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
         editor.pause().stop().destroy();
         screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
-        assertNotNull(label(screen.get(), "0 / 14개 완료"));
-        assertNotNull(label(screen.get(), "중급 · 9–14레슨"));
+        assertNotNull(label(screen.get(), "0 / 16개 완료"));
+        assertNotNull(label(screen.get(), "중급 · 9–16레슨"));
         int number = 1;
         for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
             press(number + ". " + entry.title);
@@ -116,7 +116,7 @@ public class LessonActivityTest {
         press("레슨 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 14개 완료"));
+        assertNotNull(label(screen.get(), "1 / 16개 완료"));
         close();
         open("one-note");
         assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
@@ -338,6 +338,87 @@ public class LessonActivityTest {
         assertNotNull(label(screen.get(), "카운트인 · 1 / 4"));
         assertNotNull(label(screen.get(), "Gm7"));
         press("반주 정지");
+    }
+
+    @Test public void savesPhraseCreationCompletionSeparatelyInFAndBFlat() {
+        open("create-ii-v-i-phrase");
+        assertNotNull(label(screen.get(), "Gm7 → C7 → Fmaj7"));
+        assertNotNull(label(screen.get(), "도착음 A\nFmaj7 · 1박"));
+        press("바꿔 보기");
+        press("F장조 완료");
+        press("키 · F장조");
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals(2, dialog.getListView().getCount());
+        choose(1);
+        assertNotNull(label(screen.get(), "Cm7 → F7 → B♭maj7"));
+        assertNotNull(label(screen.get(), "도착음 D\nB♭maj7 · 1박"));
+        assertFalse(((CheckBox) label(screen.get(), "B♭장조 완료")).isChecked());
+        assertNotNull(label(screen.get(), "F장조 완료 · B♭장조 연습 전"));
+        press("B♭장조 완료");
+        screen.recreate();
+        assertTrue(label(screen.get(), "바꿔 보기").isSelected());
+        assertTrue(((CheckBox) label(screen.get(), "B♭장조 완료")).isChecked());
+        assertNotNull(label(screen.get(), "F장조 완료 · B♭장조 완료"));
+        press("B♭장조 완료");
+        close();
+        open(null);
+        assertNotNull(label(screen.get(), "1 / 16개 완료"));
+        assertNotNull(label(screen.get(), "완료\nF장조 완료 · B♭장조 연습 전"));
+    }
+
+    @Test public void playsOneBluesChorusWithANewCountInAfterSwitchingKeys() {
+        open("blues-in-two-keys");
+        assertNotNull(label(screen.get(), "C7 · F7 · G7"));
+        assertNotNull(label(screen.get(), "구간 · 1–12마디"));
+        assertFalse(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
+        press("반주에 맞춰 연주");
+        assertNotNull(label(screen.get(), "카운트인 · 1 / 4"));
+        assertFalse(label(screen.get(), "키 · C장조").isEnabled());
+        press("반주 정지");
+        press("키 · C장조");
+        choose(1);
+        assertNotNull(label(screen.get(), "F7 · B♭7 · C7"));
+        assertNotNull(label(screen.get(), "도착음 E\nC7 · 9마디 1박"));
+        press("바꿔 보기");
+        press("키 · F장조");
+        choose(2);
+        assertNotNull(label(screen.get(), "B♭7 · E♭7 · F7"));
+        assertFalse(((Switch) label(screen.get(), "반주 구간 반복")).isChecked());
+        press("반주에 맞춰 연주");
+        assertNotNull(label(screen.get(), "카운트인 · 1 / 4"));
+        assertNotNull(label(screen.get(), "B♭7"));
+        AudioRenderer timeline = ReflectionHelpers.getField(screen.get(), "renderer");
+        assertEquals(Math.round(48 * timeline.framesPerBeat), timeline.totalFrames);
+        showPlaybackFrame(timeline.countInFrames + Math.round((31 + 2.0 / 3) * timeline.framesPerBeat));
+        assertTrue(label(screen.get(), "접근음 G♯\nB♭7 · 8마디 4&").isSelected());
+        showPlaybackFrame(timeline.countInFrames + Math.round(32 * timeline.framesPerBeat));
+        assertTrue(label(screen.get(), "도착음 A\nF7 · 9마디 1박").isSelected());
+        press("반주 정지");
+    }
+
+    @Test public void bluesCompletionRequiresCAndOneOtherKey() {
+        open("blues-in-two-keys");
+        press("키 · C장조");
+        choose(1);
+        press("F장조 완료");
+        press("키 · F장조");
+        choose(2);
+        press("B♭장조 완료");
+        close();
+        open(null);
+        assertNotNull(label(screen.get(), "0 / 16개 완료"));
+        assertNotNull(label(screen.get(), "완료 전\nC장조 연습 전 · F장조 완료 · B♭장조 완료"));
+        close();
+        open("blues-in-two-keys");
+        press("C장조 완료");
+        press("키 · C장조");
+        choose(1);
+        assertTrue(((CheckBox) label(screen.get(), "F장조 완료")).isChecked());
+        press("F장조 완료");
+        close();
+        open(null);
+        assertNotNull(label(screen.get(), "1 / 16개 완료"));
+        assertNotNull(label(screen.get(), "완료\nC장조 완료 · F장조 연습 전 · B♭장조 완료"));
     }
 
     private void showPlaybackFrame(long frame) {

@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 /** Independently implemented chord symbols and equal-duration leadsheet bars. */
 public final class MusicTheory {
     private MusicTheory() {}
-    static final String C_BLUES = "C7 | F7 | C7 | C7 | F7 | F7 | C7 | C7 | G7 | F7 | C7 | G7";
+    static final String C_BLUES = blues("C", "F", "G");
     private static final String NOTE_LETTERS = "CDEFGAB";
     private static final int[] NATURAL_PITCHES = {0, 2, 4, 5, 7, 9, 11};
     public static final int MAX_BARS = 64;
@@ -159,6 +159,11 @@ public final class MusicTheory {
             for (Bar bar : bars) labels.add(bar.label());
             return formatBars(labels);
         }
+    }
+
+    static String blues(String tonic, String subdominant, String dominant) {
+        String one = tonic + "7", four = subdominant + "7", five = dominant + "7";
+        return String.join(" | ", one, four, one, one, four, four, one, one, five, four, one, five);
     }
 
     static String formatBars(List<String> bars) {

@@ -29,6 +29,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Lesson library and practice, with progress saved independently from the chord editor. */
 public final class LessonActivity extends Activity {
@@ -54,10 +55,11 @@ public final class LessonActivity extends Activity {
     private AudioPlayer player;
     private AudioRenderer renderer;
     private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
-    private TextView keyProgression;
+    private TextView keyProgression, keyCompletionSummary;
     private LinearLayout timedHints;
     private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
     private Button feelButton, clickButton, keyButton;
+    private CheckBox completionCheck;
     private Switch repeat;
     private int exerciseIndex, bpm, firstBar, endBar, hintMode;
     private LessonCatalog.PracticeKey practiceKey = LessonCatalog.PracticeKey.C;
@@ -168,11 +170,41 @@ public final class LessonActivity extends Activity {
         if (lesson != null) return;
         int completed = 0;
         for (int index = 0; index < LessonCatalog.ALL.size(); index++) {
-            boolean done = progress.getBoolean(LessonCatalog.ALL.get(index).id, false);
-            lessonStates.get(index).setText(done ? "완료" : "연습 전");
+            LessonCatalog.Lesson entry = LessonCatalog.ALL.get(index);
+            boolean done = isLessonComplete(entry);
+            TextView state = lessonStates.get(index);
+            if (entry.completionRule == LessonCatalog.CompletionRule.LESSON) {
+                state.setText(done ? "완료" : "연습 전");
+            } else {
+                state.setText(getString(R.string.lesson_progress_with_keys, done ? "완료" : "완료 전", keyCompletionText(entry)));
+            }
             if (done) completed++;
         }
         completedCount.setText(completed + " / " + LessonCatalog.ALL.size() + "개 완료");
+    }
+
+    private boolean isLessonComplete(LessonCatalog.Lesson entry) {
+        return switch (entry.completionRule) {
+            case LESSON -> progress.getBoolean(entry.id, false);
+            case ANY_KEY -> entry.keys.stream().anyMatch(key -> isKeyComplete(entry, key));
+            case C_AND_ANOTHER_KEY -> isKeyComplete(entry, LessonCatalog.PracticeKey.C)
+                    && entry.keys.stream().anyMatch(key -> key != LessonCatalog.PracticeKey.C && isKeyComplete(entry, key));
+        };
+    }
+
+    private boolean isKeyComplete(LessonCatalog.Lesson entry, LessonCatalog.PracticeKey key) {
+        return progress.getBoolean(keyCompletionPreference(entry, key), false);
+    }
+
+    private static String keyCompletionPreference(LessonCatalog.Lesson entry, LessonCatalog.PracticeKey key) {
+        return entry.id + ".completed." + key.name();
+    }
+
+    private String keyCompletionText(LessonCatalog.Lesson entry) {
+        return entry.keys.stream()
+                .map(key -> getString(isKeyComplete(entry, key) ? R.string.lesson_key_finished : R.string.lesson_key_pending,
+                        key.label()))
+                .collect(Collectors.joining(" · "));
     }
 
     private void buildPractice(LinearLayout root, LinearLayout content, boolean looping) {
@@ -257,14 +289,20 @@ public final class LessonActivity extends Activity {
         sessionControls.add(repeat);
 
         add(content, text(lesson.completion, 14, MUTED), 14);
-        CheckBox done = new CheckBox(this);
-        done.setText("레슨 완료");
-        done.setTextColor(TEXT);
-        done.setTextSize(16);
-        done.setMinHeight(dp(48));
-        done.setChecked(progress.getBoolean(lesson.id, false));
-        done.setOnCheckedChangeListener((view, checked) -> progress.edit().putBoolean(lesson.id, checked).apply());
-        add(content, done, 0);
+        completionCheck = new CheckBox(this);
+        completionCheck.setTextColor(TEXT);
+        completionCheck.setTextSize(16);
+        completionCheck.setMinHeight(dp(48));
+        completionCheck.setOnClickListener(view -> {
+            String preference = keyCompletionSummary == null ? lesson.id : keyCompletionPreference(lesson, practiceKey);
+            progress.edit().putBoolean(preference, completionCheck.isChecked()).apply();
+            if (keyCompletionSummary != null) keyCompletionSummary.setText(keyCompletionText(lesson));
+        });
+        add(content, completionCheck, 0);
+        if (lesson.completionRule != LessonCatalog.CompletionRule.LESSON) {
+            keyCompletionSummary = text("", 13, MUTED);
+            add(content, keyCompletionSummary, 2);
+        }
 
         LinearLayout transport = column();
         transport.setBackground(surface(PANEL, 0));
@@ -293,16 +331,32 @@ public final class LessonActivity extends Activity {
             style(button, index == exerciseIndex);
         }
         instruction.setText(exercise().instruction);
+        MusicTheory.Progression chart = chart();
+        int bars = chart.bars.size();
         if (keyButton != null) {
             keyButton.setText(getString(R.string.lesson_practice_key, practiceKey.label()));
-            keyProgression.setText(displayChordSymbols(chart().normalized().replace(" | ", " → ")));
+            String preview = bars > LessonCatalog.BARS_PER_BLUES_SECTION
+                    ? chart.bars.stream().map(MusicTheory.Bar::label).distinct().collect(Collectors.joining(" · "))
+                    : chart.normalized().replace(" | ", " → ");
+            keyProgression.setText(displayChordSymbols(preview));
         }
-        rebuildNoteCards();
+        rebuildNoteCards(chart);
         displayedBar = -1;
-        int bars = chart().bars.size();
         setRange(Math.min(firstBar, bars - 1), Math.min(endBar, bars));
         updateRhythmLabels();
+        updateCompletionCheck();
         updateControls();
+    }
+
+    private void updateCompletionCheck() {
+        if (keyCompletionSummary == null) {
+            completionCheck.setText(R.string.lesson_finished);
+            completionCheck.setChecked(progress.getBoolean(lesson.id, false));
+        } else {
+            completionCheck.setText(getString(R.string.lesson_key_finished, practiceKey.label()));
+            completionCheck.setChecked(isKeyComplete(lesson, practiceKey));
+            keyCompletionSummary.setText(keyCompletionText(lesson));
+        }
     }
 
     private void chooseRange() {
@@ -410,16 +464,18 @@ public final class LessonActivity extends Activity {
         }
     }
 
-    private void rebuildNoteCards() {
+    private void rebuildNoteCards(MusicTheory.Progression chart) {
         if (timedHints == null) return;
         timedHints.removeAllViews();
         noteCards.clear();
         for (LessonCatalog.NoteCue cue : exercise().cues) {
-            MusicTheory.Bar bar = chart().bars.get(cue.bar());
+            MusicTheory.Bar bar = chart.bars.get(cue.bar());
             double beat = cue.note.beat - cue.bar() * LessonCatalog.BEATS_PER_BAR;
             String symbol = displayChordSymbols(bar.atBeat(beat, LessonCatalog.BEATS_PER_BAR).symbol);
             String role = cue.arrival ? "도착음" : "접근음";
-            TextView card = text(role + " " + cue.pitch + "\n" + symbol + " · " + cue.beatLabel(), 14, TEXT);
+            String timing = chart.bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION
+                    ? getString(R.string.lesson_note_timing, cue.bar() + 1, cue.beatLabel()) : cue.beatLabel();
+            TextView card = text(role + " " + cue.pitch + "\n" + symbol + " · " + timing, 14, TEXT);
             card.setGravity(Gravity.CENTER);
             card.setMinHeight(dp(44));
             card.setPadding(dp(4), dp(5), dp(4), dp(5));
