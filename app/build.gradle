@@ -7,8 +7,8 @@ android {
         applicationId 'com.codetone.impro'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '1.6'
+        versionCode 8
+        versionName '1.7'
         manifestPlaceholders.appLabel = 'Impro · 코드 연습'
     }
     compileOptions {

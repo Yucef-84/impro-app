@@ -101,10 +101,7 @@ public final class MusicTheory {
                     default -> throw new IllegalStateException("Unknown chord interval: " + interval);
                 };
                 int letter = (rootLetter + steps) % NOTE_LETTERS.length();
-                int alteration = Math.floorMod(root + interval - NATURAL_PITCHES[letter] + 6, 12) - 6;
-                StringBuilder note = new StringBuilder().append(NOTE_LETTERS.charAt(letter));
-                for (int i = 0; i < Math.abs(alteration); i++) note.append(alteration < 0 ? '♭' : '♯');
-                tones.add(note.toString());
+                tones.add(spellPitch(root + interval, letter));
             }
             return String.join(" · ", tones);
         }
@@ -188,6 +185,20 @@ public final class MusicTheory {
         return new Chord(display, root, bass, intervals, false);
     }
 
+    static String transposeNoteFromC(String note, String tonic, int semitones) {
+        int sourceLetter = NOTE_LETTERS.indexOf(note.charAt(0));
+        int tonicLetter = NOTE_LETTERS.indexOf(tonic.charAt(0));
+        int letter = (sourceLetter + tonicLetter) % NOTE_LETTERS.length();
+        return spellPitch(pitchClass(note) + semitones, letter);
+    }
+
+    private static String spellPitch(int pitch, int letter) {
+        int alteration = Math.floorMod(pitch - NATURAL_PITCHES[letter] + 6, 12) - 6;
+        StringBuilder note = new StringBuilder().append(NOTE_LETTERS.charAt(letter));
+        for (int i = 0; i < Math.abs(alteration); i++) note.append(alteration < 0 ? '♭' : '♯');
+        return note.toString();
+    }
+
     private static int pitchClass(String note) {
         int pitch;
         switch (Character.toUpperCase(note.charAt(0))) {
@@ -200,7 +211,7 @@ public final class MusicTheory {
             case 'B': pitch = 11; break;
             default: throw new IllegalArgumentException("잘못된 음 이름: " + note);
         }
-        if (note.length() > 1) pitch += note.charAt(1) == '#' ? 1 : -1;
+        if (note.length() > 1) pitch += note.charAt(1) == '#' || note.charAt(1) == '♯' ? 1 : -1;
         return Math.floorMod(pitch, 12);
     }
 

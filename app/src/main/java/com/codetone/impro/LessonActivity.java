@@ -54,11 +54,13 @@ public final class LessonActivity extends Activity {
     private AudioPlayer player;
     private AudioRenderer renderer;
     private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
+    private TextView keyProgression;
     private LinearLayout timedHints;
     private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
-    private Button feelButton, clickButton;
+    private Button feelButton, clickButton, keyButton;
     private Switch repeat;
     private int exerciseIndex, bpm, firstBar, endBar, hintMode;
+    private LessonCatalog.PracticeKey practiceKey = LessonCatalog.PracticeKey.C;
     private AudioRenderer.Feel feel;
     private AudioRenderer.ClickPattern clickPattern;
     private int displayedBeat = Integer.MIN_VALUE, displayedBar = -1, displayedChord;
@@ -118,6 +120,7 @@ public final class LessonActivity extends Activity {
 
         bpm = state == null ? lesson.bpm : state.getInt("bpm", lesson.bpm);
         exerciseIndex = state == null ? 0 : state.getInt("exercise");
+        if (!lesson.keys.isEmpty()) practiceKey = lesson.keys.get(state == null ? 0 : state.getInt("key"));
         resetRhythm();
         if (state != null) {
             feel = state.getBoolean("swing", feel == AudioRenderer.Feel.SWING)
@@ -193,6 +196,16 @@ public final class LessonActivity extends Activity {
         }
         instruction = text("", 15, TEXT);
         add(content, instruction, 8);
+        if (!lesson.keys.isEmpty()) {
+            keyButton = button("", false);
+            keyButton.setOnClickListener(view -> chooseKey());
+            keyProgression = text("", 15, TEXT);
+            keyProgression.setGravity(Gravity.CENTER);
+            LinearLayout keyRow = pair(keyButton, keyProgression);
+            keyRow.setGravity(Gravity.CENTER_VERTICAL);
+            add(content, keyRow, 8);
+            sessionControls.add(keyButton);
+        }
 
         LinearLayout cue = column();
         cue.setPadding(dp(14), dp(compact ? 6 : 10), dp(14), dp(compact ? 6 : 10));
@@ -280,6 +293,10 @@ public final class LessonActivity extends Activity {
             style(button, index == exerciseIndex);
         }
         instruction.setText(exercise().instruction);
+        if (keyButton != null) {
+            keyButton.setText(getString(R.string.lesson_practice_key, practiceKey.label()));
+            keyProgression.setText(displayChordSymbols(chart().normalized().replace(" | ", " → ")));
+        }
         rebuildNoteCards();
         displayedBar = -1;
         int bars = chart().bars.size();
@@ -359,6 +376,17 @@ public final class LessonActivity extends Activity {
         return (first + 1 == end ? Integer.toString(end) : (first + 1) + "–" + end) + "마디";
     }
 
+    private void chooseKey() {
+        String[] choices = new String[lesson.keys.size()];
+        for (int i = 0; i < choices.length; i++) choices[i] = lesson.keys.get(i).label();
+        new AlertDialog.Builder(this).setTitle("연습할 키")
+                .setSingleChoiceItems(choices, lesson.keys.indexOf(practiceKey), (dialog, which) -> {
+                    practiceKey = lesson.keys.get(which);
+                    updateExercise();
+                    dialog.dismiss();
+                }).setNegativeButton("취소", null).show();
+    }
+
     private void chooseHint() {
         new AlertDialog.Builder(this).setTitle("연주 힌트")
                 .setSingleChoiceItems(HINT_MODES, hintMode, (dialog, which) -> {
@@ -389,7 +417,7 @@ public final class LessonActivity extends Activity {
         for (LessonCatalog.NoteCue cue : exercise().cues) {
             MusicTheory.Bar bar = chart().bars.get(cue.bar());
             double beat = cue.note.beat - cue.bar() * LessonCatalog.BEATS_PER_BAR;
-            String symbol = bar.atBeat(beat, LessonCatalog.BEATS_PER_BAR).symbol;
+            String symbol = displayChordSymbols(bar.atBeat(beat, LessonCatalog.BEATS_PER_BAR).symbol);
             String role = cue.arrival ? "도착음" : "접근음";
             TextView card = text(role + " " + cue.pitch + "\n" + symbol + " · " + cue.beatLabel(), 14, TEXT);
             card.setGravity(Gravity.CENTER);
@@ -428,9 +456,9 @@ public final class LessonActivity extends Activity {
         }
     }
 
-    private MusicTheory.Progression chart() { return lesson.progressionFor(exerciseIndex); }
+    private MusicTheory.Progression chart() { return lesson.progressionFor(exercise()); }
 
-    private LessonCatalog.Exercise exercise() { return lesson.exercises.get(exerciseIndex); }
+    private LessonCatalog.Exercise exercise() { return lesson.exerciseFor(exerciseIndex, practiceKey); }
 
     private void resetRhythm() {
         feel = exercise().rhythm.feel;
@@ -519,8 +547,12 @@ public final class LessonActivity extends Activity {
         if (displayedBar == bar && displayedChord == chordIndex) return;
         displayedBar = bar;
         displayedChord = chordIndex;
-        chord.setText(chart().bars.get(bar).chords.get(chordIndex).symbol);
+        chord.setText(displayChordSymbols(chart().bars.get(bar).chords.get(chordIndex).symbol));
         updateHint();
+    }
+
+    private static String displayChordSymbols(String symbols) {
+        return symbols.replace('b', '♭').replace('#', '♯');
     }
 
     private String sectionPrefix(int bar) {
@@ -566,6 +598,7 @@ public final class LessonActivity extends Activity {
         state.putInt("firstBar", firstBar);
         state.putInt("endBar", endBar);
         state.putInt("exercise", exerciseIndex);
+        if (!lesson.keys.isEmpty()) state.putInt("key", lesson.keys.indexOf(practiceKey));
         state.putInt("hint", hintMode);
         state.putBoolean("swing", feel == AudioRenderer.Feel.SWING);
         state.putBoolean("backbeat", clickPattern == AudioRenderer.ClickPattern.BACKBEAT);

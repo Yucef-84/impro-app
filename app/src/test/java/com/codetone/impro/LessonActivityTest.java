@@ -49,15 +49,15 @@ public class LessonActivityTest {
         if (screen != null) screen.pause().stop().destroy();
     }
 
-    @Test public void opensAllThirteenLessonsFromTheEditor() {
+    @Test public void opensAllFourteenLessonsFromTheEditor() {
         ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
         assertTrue(label(editor.get(), "레슨").performClick());
         Intent library = shadowOf(editor.get()).getNextStartedActivity();
         assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
         editor.pause().stop().destroy();
         screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
-        assertNotNull(label(screen.get(), "0 / 13개 완료"));
-        assertNotNull(label(screen.get(), "중급 · 9–13레슨"));
+        assertNotNull(label(screen.get(), "0 / 14개 완료"));
+        assertNotNull(label(screen.get(), "중급 · 9–14레슨"));
         int number = 1;
         for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
             press(number + ". " + entry.title);
@@ -116,7 +116,7 @@ public class LessonActivityTest {
         press("레슨 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 13개 완료"));
+        assertNotNull(label(screen.get(), "1 / 14개 완료"));
         close();
         open("one-note");
         assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
@@ -276,6 +276,68 @@ public class LessonActivityTest {
         assertEquals(View.GONE, label(screen.get(), "접근음 F\nG7 · 4박").getVisibility());
         assertEquals(View.GONE, label(screen.get(), "접근음 D♯\nG7 · 4&").getVisibility());
         assertEquals(View.VISIBLE, label(screen.get(), "도착음 E\nCmaj7 · 1박").getVisibility());
+    }
+
+    @Test public void switchesPracticeKeysAndRestoresTheSelectedKeyAndRange() {
+        open("transpose-ii-v-i");
+        assertNotNull(label(screen.get(), "Dm7 → G7 → Cmaj7"));
+        assertNotNull(label(screen.get(), "접근음 D♯\nG7 · 4&"));
+        press("키 · C장조");
+        choose(1);
+        assertNotNull(label(screen.get(), "Gm7 → C7 → Fmaj7"));
+        assertNotNull(label(screen.get(), "Gm7"));
+        assertNotNull(label(screen.get(), "접근음 G♯\nC7 · 4&"));
+        assertNotNull(label(screen.get(), "도착음 A\nFmaj7 · 1박"));
+        press("바꿔 보기");
+        press("구간 · 1–3마디");
+        choose(4); // 2–3마디
+        press("키 · F장조");
+        choose(2);
+        screen.recreate();
+        assertTrue(label(screen.get(), "바꿔 보기").isSelected());
+        assertNotNull(label(screen.get(), "키 · B♭장조"));
+        assertNotNull(label(screen.get(), "Cm7 → F7 → B♭maj7"));
+        assertNotNull(label(screen.get(), "구간 · 2–3마디"));
+        assertNotNull(label(screen.get(), "F7"));
+        assertNotNull(label(screen.get(), "접근음 C♯\nF7 · 4&"));
+        assertNotNull(label(screen.get(), "도착음 D\nB♭maj7 · 1박"));
+        assertNull(label(screen.get(), "도착음 A\nFmaj7 · 1박"));
+        press("키 · B♭장조");
+        choose(0);
+        assertNotNull(label(screen.get(), "키 · C장조"));
+        assertNotNull(label(screen.get(), "G7"));
+        assertNotNull(label(screen.get(), "도착음 E\nCmaj7 · 1박"));
+    }
+
+    @Test public void startsANewCountInAndHighlightsTheTransposedNotes() {
+        open("transpose-ii-v-i");
+        press("키 · C장조");
+        choose(2);
+        press("예시 듣기");
+        assertNotNull(label(screen.get(), "카운트인 · 1 / 4"));
+        assertFalse(label(screen.get(), "키 · B♭장조").isEnabled());
+        AudioRenderer timeline = ReflectionHelpers.getField(screen.get(), "renderer");
+        TextView lower = label(screen.get(), "접근음 C♯\nF7 · 4&");
+        TextView arrival = label(screen.get(), "도착음 D\nB♭maj7 · 1박");
+        long offbeat = timeline.countInFrames + Math.round((7 + 2.0 / 3) * timeline.framesPerBeat);
+        showPlaybackFrame(offbeat - 1);
+        assertFalse(lower.isSelected() || arrival.isSelected());
+        showPlaybackFrame(offbeat);
+        assertNotNull(label(screen.get(), "2마디 · 4 / 4박"));
+        assertTrue(lower.isSelected());
+        showPlaybackFrame(timeline.countInFrames + Math.round(8 * timeline.framesPerBeat));
+        assertNotNull(label(screen.get(), "3마디 · 1 / 4박"));
+        assertNotNull(label(screen.get(), "B♭maj7"));
+        assertTrue(arrival.isSelected());
+        assertFalse(lower.isSelected());
+        press("예시 정지");
+        assertFalse(arrival.isSelected());
+        press("키 · B♭장조");
+        choose(1);
+        press("반주에 맞춰 연주");
+        assertNotNull(label(screen.get(), "카운트인 · 1 / 4"));
+        assertNotNull(label(screen.get(), "Gm7"));
+        press("반주 정지");
     }
 
     private void showPlaybackFrame(long frame) {

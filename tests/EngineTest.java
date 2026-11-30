@@ -13,6 +13,7 @@ public final class EngineTest {
         lessonPlayback();
         swingTimingAndBackbeat();
         approachCueTiming();
+        iiVITransposition();
         System.out.println("PASS: " + checks + " engine checks");
     }
 
@@ -216,7 +217,7 @@ public final class EngineTest {
                 "second chord change uses the scheduled frame");
         check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
 
-        check(LessonCatalog.ALL.size() == 13, "thirteen lessons are available");
+        check(LessonCatalog.ALL.size() == 14, "fourteen lessons are available");
         for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
             check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
             check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
@@ -363,6 +364,65 @@ public final class EngineTest {
                     1, 2, true, java.util.List.of(), rhythm);
             check(finalBar.isNoteActive(arrival, finalBar.countInFrames) && !finalBar.isNoteActive(lower, finalBar.countInFrames),
                     "a range starting at the second bar rebases the arrival and excludes the approach");
+        }
+    }
+
+    private static void iiVITransposition() {
+        var lesson = LessonCatalog.find("transpose-ii-v-i");
+        check(lesson.keys.equals(java.util.List.of(LessonCatalog.PracticeKey.C, LessonCatalog.PracticeKey.F,
+                LessonCatalog.PracticeKey.B_FLAT)), "keys follow the learning order C, F, Bb");
+        String[] progressions = {"Dm7 | G7 | Cmaj7", "Gm7 | C7 | Fmaj7", "Cm7 | F7 | Bbmaj7"};
+        String[][] pitches = {{"D♯", "E"}, {"G♯", "A"}, {"C♯", "D"}};
+        int[] offsets = {0, 5, -2};
+        short[] previousBacking = null;
+        for (int i = 0; i < lesson.keys.size(); i++) {
+            var key = lesson.keys.get(i);
+            for (int variant = 0; variant < lesson.exercises.size(); variant++) {
+                var source = lesson.exercises.get(variant);
+                var exercise = lesson.exerciseFor(variant, key);
+                var chart = lesson.progressionFor(exercise);
+                check(chart.normalized().equals(progressions[i]), "ii-V-I chord qualities and roots follow the selected key");
+                check(exercise.melody.size() == source.melody.size(), "transposition keeps the phrase length");
+                for (int n = 0; n < source.melody.size(); n++) {
+                    var base = source.melody.get(n);
+                    var shifted = exercise.melody.get(n);
+                    check(shifted.midi == base.midi + offsets[i] && shifted.beat == base.beat
+                            && shifted.length == base.length, "transposition shifts every MIDI pitch and keeps its rhythm");
+                }
+                var approach = exercise.cues.get(0);
+                var arrival = exercise.cues.get(1);
+                check(approach.pitch.equals(pitches[i][0]) && arrival.pitch.equals(pitches[i][1])
+                        && approach.note.midi + 1 == arrival.note.midi, "printed pitch names match the semitone approach");
+                check(approach.bar() == 1 && arrival.bar() == 2 && approach.beatLabel().equals("4&")
+                        && arrival.beatLabel().equals("1박"), "approach and arrival keep their bars and beats");
+                check(Math.floorMod(arrival.note.midi, 12) == (chart.bars.get(2).chords.get(0).root + 4) % 12,
+                        "the arrival is the tonic major seventh chord's third");
+
+                var example = new AudioRenderer(chart, lesson.bpm, 4, false, true, 0, 3, true,
+                        exercise.melody, exercise.rhythm);
+                var practice = new AudioRenderer(chart, lesson.bpm, 4, false, true, 0, 3, true,
+                        java.util.List.of(), exercise.rhythm);
+                int leadIn = (int) example.countInFrames;
+                int lowerStart = leadIn + (int) Math.round((7 + 2.0 / 3) * example.framesPerBeat);
+                int arrivalStart = leadIn + (int) Math.round(8 * example.framesPerBeat);
+                check(example.beatAt(0) == -4 && example.beatAt(leadIn) == 0
+                        && !example.isNoteActive(approach.note, lowerStart - 1)
+                        && example.isNoteActive(approach.note, lowerStart)
+                        && !example.isNoteActive(approach.note, arrivalStart)
+                        && example.isNoteActive(arrival.note, arrivalStart), "new key starts with a count-in and keeps cue timing");
+                short[] backing = render(practice, 1024);
+                short[] demo = render(example, 513);
+                equal(Arrays.copyOf(backing, leadIn), Arrays.copyOf(demo, leadIn), "count-in is unchanged in the new key");
+                check(!Arrays.equals(Arrays.copyOfRange(backing, lowerStart, lowerStart + 512),
+                                Arrays.copyOfRange(demo, lowerStart, lowerStart + 512))
+                        && !Arrays.equals(Arrays.copyOfRange(backing, arrivalStart, arrivalStart + 512),
+                                Arrays.copyOfRange(demo, arrivalStart, arrivalStart + 512)),
+                        "both transposed cues sound in the example");
+                if (variant == 0) {
+                    if (previousBacking != null) check(!Arrays.equals(previousBacking, backing), "new key changes backing audio");
+                    previousBacking = backing;
+                }
+            }
         }
     }
 

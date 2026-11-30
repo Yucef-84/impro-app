@@ -3,7 +3,9 @@ package com.codetone.impro;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 import static com.codetone.impro.AudioRenderer.ClickPattern.BACKBEAT;
 import static com.codetone.impro.AudioRenderer.ClickPattern.EVERY_BEAT;
@@ -175,7 +177,8 @@ final class LessonCatalog {
                     approachExercise("첫 마디 앞부분의 리듬을 직접 바꿔 보세요. 끝의 세 음과 도착 박은 유지합니다.",
                             Arrays.asList(note(.5, .5, 74), note(1, 1, 71)),
                             approach(3, 77, "F"), approach(3.5, 75, "D♯"), arrival()),
-                    "프레이즈 앞부분을 바꾼 뒤에도 두 접근음을 지나 둘째 마디 첫 박에 도착했나요?")
+                    "프레이즈 앞부분을 바꾼 뒤에도 두 접근음을 지나 둘째 마디 첫 박에 도착했나요?"),
+            transpositionLesson()
     ));
 
     private LessonCatalog() {}
@@ -203,11 +206,39 @@ final class LessonCatalog {
     }
 
     private static Exercise approachExercise(String instruction, List<AudioRenderer.MelodyNote> opening, NoteCue... cues) {
+        return approachExercise(null, instruction, opening, cues);
+    }
+
+    private static Exercise approachExercise(MusicTheory.Progression progression, String instruction,
+            List<AudioRenderer.MelodyNote> opening, NoteCue... cues) {
         List<AudioRenderer.MelodyNote> melody = new ArrayList<>(opening);
         for (NoteCue cue : cues) melody.add(cue.note);
-        return new Exercise(instruction, null, new AudioRenderer.Rhythm(SWING, EVERY_BEAT, true),
+        return new Exercise(instruction, progression, new AudioRenderer.Rhythm(SWING, EVERY_BEAT, true),
                 Collections.emptyList(), Collections.unmodifiableList(melody),
                 Collections.unmodifiableList(Arrays.asList(cues)));
+    }
+
+    private static Lesson transpositionLesson() {
+        AudioRenderer.MelodyNote[] followOpening = {note(0, 2, 77), note(4, 2, 77)};
+        AudioRenderer.MelodyNote[] varyOpening = {note(1, .5, 77), note(1.5, .5, 74), note(5, 1, 77)};
+        Map<PracticeKey, List<Exercise>> exercises = new EnumMap<>(PracticeKey.class);
+        for (PracticeKey key : PracticeKey.values()) {
+            MusicTheory.Progression chart = MusicTheory.parse(key.transposePitch("D") + "m7 | "
+                    + key.transposePitch("G") + "7 | " + key.tonic + "maj7");
+            NoteCue approach = approach(7.5, 75 + key.semitones, key.transposePitch("D♯"));
+            NoteCue arrival = new NoteCue(note(8, 2, 76 + key.semitones), key.transposePitch("E"), true);
+            exercises.put(key, Collections.unmodifiableList(Arrays.asList(
+                    approachExercise(chart,
+                            "C에서 듣고 따라 한 뒤 F와 B♭으로 옮기세요. V7의 4&에 아래 반음을 넣고, Imaj7 첫 박에 3음으로 도착합니다.",
+                            Arrays.asList(transpose(followOpening, key.semitones)), approach, arrival),
+                    approachExercise(chart,
+                            "다른 키를 골라 ii–V의 앞부분 리듬을 바꿔 보세요. 익숙해지면 힌트를 숨기고 같은 박에 도착합니다.",
+                            Arrays.asList(transpose(varyOpening, key.semitones)), approach, arrival))));
+        }
+        return new Lesson("transpose-ii-v-i", "같은 연결을 C·F·B♭으로 옮기기",
+                "ii–V–I의 마지막 두 음을 다른 조에서도 같은 박에 맞춰 연주합니다.", 72,
+                exercises.get(PracticeKey.C).get(0).progression, true, exercises.get(PracticeKey.C),
+                "C·F·B♭에서 각각 Imaj7의 3음을 찾고, 아래 반음에서 첫 박으로 이어 연주했나요?", exercises);
     }
 
     private static NoteCue approach(double beat, int midi, String pitch) {
@@ -246,12 +277,30 @@ final class LessonCatalog {
         return transposed;
     }
 
+    enum PracticeKey {
+        C("C", 0), F("F", 5), B_FLAT("B♭", -2);
+
+        final String tonic;
+        final int semitones;
+
+        PracticeKey(String tonic, int semitones) {
+            this.tonic = tonic;
+            this.semitones = semitones;
+        }
+
+        String label() { return tonic + "장조"; }
+
+        String transposePitch(String pitch) { return MusicTheory.transposeNoteFromC(pitch, tonic, semitones); }
+    }
+
     static final class Lesson {
         final String id, title, goal, completion;
         final int bpm;
         final boolean repeatByDefault;
         final MusicTheory.Progression progression;
         final List<Exercise> exercises;
+        final List<PracticeKey> keys;
+        private final Map<PracticeKey, List<Exercise>> keyedExercises;
 
         Lesson(String id, String title, String goal, int bpm, String progression,
                 Exercise follow, Exercise vary, String completion) {
@@ -260,19 +309,36 @@ final class LessonCatalog {
 
         Lesson(String id, String title, String goal, int bpm, String progression, boolean repeatByDefault,
                 Exercise follow, Exercise vary, String completion) {
+            this(id, title, goal, bpm, MusicTheory.parse(progression), repeatByDefault,
+                    Collections.unmodifiableList(Arrays.asList(follow, vary)), completion, Collections.emptyMap());
+        }
+
+        private Lesson(String id, String title, String goal, int bpm, MusicTheory.Progression progression,
+                boolean repeatByDefault, List<Exercise> exercises, String completion,
+                Map<PracticeKey, List<Exercise>> keyedExercises) {
             this.id = id;
             this.title = title;
             this.goal = goal;
             this.bpm = bpm;
             this.repeatByDefault = repeatByDefault;
-            this.progression = MusicTheory.parse(progression);
-            this.exercises = Collections.unmodifiableList(Arrays.asList(follow, vary));
+            this.progression = progression;
+            this.exercises = exercises;
             this.completion = completion;
+            this.keyedExercises = Collections.unmodifiableMap(keyedExercises);
+            this.keys = Collections.unmodifiableList(new ArrayList<>(keyedExercises.keySet()));
         }
 
         MusicTheory.Progression progressionFor(int exerciseIndex) {
-            MusicTheory.Progression alternative = exercises.get(exerciseIndex).progression;
+            return progressionFor(exerciseFor(exerciseIndex, PracticeKey.C));
+        }
+
+        MusicTheory.Progression progressionFor(Exercise exercise) {
+            MusicTheory.Progression alternative = exercise.progression;
             return alternative == null ? progression : alternative;
+        }
+
+        Exercise exerciseFor(int exerciseIndex, PracticeKey key) {
+            return keyedExercises.getOrDefault(key, exercises).get(exerciseIndex);
         }
     }
 
