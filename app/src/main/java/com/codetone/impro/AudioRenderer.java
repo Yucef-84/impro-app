@@ -22,6 +22,8 @@ public final class AudioRenderer {
     public volatile boolean metronome;
     private long frame;
     private int nextHit;
+    private final Feel feel;
+    private final int firstBeat, endBeat;
     private final List<Hit> hits = new ArrayList<>();
     private final List<Hit> countInHits = new ArrayList<>();
     private final List<Voice> voices = new ArrayList<>();
@@ -45,6 +47,9 @@ public final class AudioRenderer {
         this.beatsPerBar = beatsPerBar;
         this.looping = looping;
         this.metronome = metronome;
+        feel = rhythm.feel;
+        firstBeat = firstBar * beatsPerBar;
+        endBeat = endBar * beatsPerBar;
         framesPerBeat = SAMPLE_RATE * 60.0 / bpm;
         totalFrames = beatFrame((endBar - firstBar) * beatsPerBar);
         countInFrames = countIn ? beatFrame(beatsPerBar) : 0;
@@ -74,7 +79,7 @@ public final class AudioRenderer {
                 if (rhythm.click == ClickPattern.EVERY_BEAT || backbeat) hits.add(clickAt(start, beat == 0));
                 if (rhythm.ride) {
                     addRide(start);
-                    if (backbeat) addRide(beatFrame(rhythm.feel.time(startBeat + beat + .5)));
+                    if (backbeat) addRide(melodyFrame(startBeat + beat + .5));
                 }
                 if (beat == 2) {
                     MusicTheory.Chord chord = bar.atBeat(beat, beatsPerBar);
@@ -87,18 +92,28 @@ public final class AudioRenderer {
                 }
             }
         }
-        int firstBeat = firstBar * beatsPerBar;
-        int endBeat = endBar * beatsPerBar;
         for (MelodyNote note : melody) {
-            if (note.beat < firstBeat || note.beat >= endBeat) continue;
-            long start = beatFrame(rhythm.feel.time(note.beat - firstBeat));
-            long end = beatFrame(rhythm.feel.time(Math.min(endBeat, note.beat + note.length) - firstBeat));
+            if (!includesNote(note)) continue;
+            long start = noteStart(note);
+            long end = noteEnd(note);
             hits.add(new Hit(start, end - start, new int[]{note.midi}, MELODY));
         }
         hits.sort(Comparator.comparingLong(hit -> hit.start));
     }
 
     private long beatFrame(double beat) { return Math.round(beat * framesPerBeat); }
+    private long melodyFrame(double beat) { return beatFrame(feel.time(beat)); }
+    private long noteStart(MelodyNote note) { return melodyFrame(note.beat - firstBeat); }
+    private long noteEnd(MelodyNote note) { return melodyFrame(Math.min(endBeat, note.beat + note.length) - firstBeat); }
+    private boolean includesNote(MelodyNote note) { return note.beat >= firstBeat && note.beat < endBeat; }
+
+    // Use the same sample boundaries as the example, including during backing-only practice.
+    boolean isNoteActive(MelodyNote note, long playbackFrames) {
+        if (playbackFrames < countInFrames || !includesNote(note)) return false;
+        if (!looping && playbackFrames - countInFrames >= totalFrames) return false;
+        long position = frameInMusic(playbackFrames);
+        return position >= noteStart(note) && position < noteEnd(note);
+    }
 
     private void addRide(long start) {
         hits.add(new Hit(start, Math.min(totalFrames - start, SAMPLE_RATE / 7), new int[]{96}, RIDE));

@@ -10,7 +10,7 @@ import static com.codetone.impro.AudioRenderer.ClickPattern.EVERY_BEAT;
 import static com.codetone.impro.AudioRenderer.Feel.STRAIGHT;
 import static com.codetone.impro.AudioRenderer.Feel.SWING;
 
-/** Built-in exercises for the introductory course and the first intermediate swing lessons. */
+/** Built-in exercises for the introductory and intermediate courses. */
 final class LessonCatalog {
     static final int BEATS_PER_BAR = 4;
     static final int BARS_PER_BLUES_SECTION = 4;
@@ -160,7 +160,22 @@ final class LessonCatalog {
                             SWING_GUIDE_TONES, note(0, 1, 77), note(2, .5, 74), note(2.5, .5, 76),
                             note(4, 1, 77), note(6, .5, 74), note(6.5, .5, 71),
                             note(8, 2, 76), note(12, 2, 76)),
-                    "8분음표를 넣어도 Cmaj7 첫 박에 E를 늦지 않게 두 번 연주했나요?")
+                    "8분음표를 넣어도 Cmaj7 첫 박에 E를 늦지 않게 두 번 연주했나요?"),
+            new Lesson("half-step-approach", "반음 하나로 목표음에 접근하기",
+                    "G7의 마지막 8분음표에서 Cmaj7 첫 박의 목표음으로 이어 갑니다.", 72, "G7 | Cmaj7",
+                    approachExercise("반주에서 먼저 둘째 마디 첫 박의 도착음만 연주하세요. 그다음 첫 마디 4&에 아래 반음을 넣고 같은 박에 도착합니다.",
+                            Collections.emptyList(), approach(3.5, 75, "D♯"), arrival()),
+                    approachExercise("이번에는 첫 마디 4&에 위 반음에서 내려오세요. 접근음이 바뀌어도 도착음은 둘째 마디 첫 박에 놓습니다.",
+                            Collections.emptyList(), approach(3.5, 77, "F"), arrival()),
+                    "아래와 위에서 각각 두 번 접근하면서도 둘째 마디 첫 박에 도착했나요?"),
+            new Lesson("enclosure", "위아래에서 목표음 감싸기",
+                    "목표음의 위 반음과 아래 반음을 차례로 들은 뒤 목표음에 도착합니다.", 72, "G7 | Cmaj7",
+                    approachExercise("첫 마디 4박에 위 반음, 4&에 아래 반음, 둘째 마디 1박에 목표음을 연주합니다. 세 음이 한 프레이즈로 들리는지 확인하세요.",
+                            Collections.emptyList(), approach(3, 77, "F"), approach(3.5, 75, "D♯"), arrival()),
+                    approachExercise("첫 마디 앞부분의 리듬을 직접 바꿔 보세요. 끝의 세 음과 도착 박은 유지합니다.",
+                            Arrays.asList(note(.5, .5, 74), note(1, 1, 71)),
+                            approach(3, 77, "F"), approach(3.5, 75, "D♯"), arrival()),
+                    "프레이즈 앞부분을 바꾼 뒤에도 두 접근음을 지나 둘째 마디 첫 박에 도착했나요?")
     ));
 
     private LessonCatalog() {}
@@ -187,6 +202,22 @@ final class LessonCatalog {
         return exercise(null, instruction, singleTargets(targets), new AudioRenderer.Rhythm(feel, click, true), melody);
     }
 
+    private static Exercise approachExercise(String instruction, List<AudioRenderer.MelodyNote> opening, NoteCue... cues) {
+        List<AudioRenderer.MelodyNote> melody = new ArrayList<>(opening);
+        for (NoteCue cue : cues) melody.add(cue.note);
+        return new Exercise(instruction, null, new AudioRenderer.Rhythm(SWING, EVERY_BEAT, true),
+                Collections.emptyList(), Collections.unmodifiableList(melody),
+                Collections.unmodifiableList(Arrays.asList(cues)));
+    }
+
+    private static NoteCue approach(double beat, int midi, String pitch) {
+        return new NoteCue(note(beat, .5, midi), pitch, false);
+    }
+
+    private static NoteCue arrival() {
+        return new NoteCue(note(4, 2, 76), "E", true);
+    }
+
     private static String[][] singleTargets(String[] targets) {
         String[][] perBar = new String[targets.length][];
         for (int i = 0; i < targets.length; i++) perBar[i] = new String[]{targets[i]};
@@ -203,7 +234,7 @@ final class LessonCatalog {
         for (String[] bar : targets) byBar.add(Collections.unmodifiableList(Arrays.asList(bar)));
         return new Exercise(instruction, progression == null ? null : MusicTheory.parse(progression), rhythm,
                 Collections.unmodifiableList(byBar),
-                Collections.unmodifiableList(Arrays.asList(melody)));
+                Collections.unmodifiableList(Arrays.asList(melody)), Collections.emptyList());
     }
 
     private static AudioRenderer.MelodyNote[] transpose(AudioRenderer.MelodyNote[] phrase, int semitones) {
@@ -251,14 +282,37 @@ final class LessonCatalog {
         final List<List<String>> targets;
         final List<AudioRenderer.MelodyNote> melody;
         final AudioRenderer.Rhythm rhythm;
+        final List<NoteCue> cues;
 
         Exercise(String instruction, MusicTheory.Progression progression, AudioRenderer.Rhythm rhythm, List<List<String>> targets,
-                List<AudioRenderer.MelodyNote> melody) {
+                List<AudioRenderer.MelodyNote> melody, List<NoteCue> cues) {
             this.instruction = instruction;
             this.progression = progression;
             this.rhythm = rhythm;
             this.targets = targets;
             this.melody = melody;
+            this.cues = cues;
+        }
+    }
+
+    static final class NoteCue {
+        final AudioRenderer.MelodyNote note;
+        final String pitch;
+        final boolean arrival;
+
+        NoteCue(AudioRenderer.MelodyNote note, String pitch, boolean arrival) {
+            if (note.beat % .5 != 0) throw new IllegalArgumentException("8분음표 위치의 연주 힌트가 필요합니다.");
+            this.note = note;
+            this.pitch = pitch;
+            this.arrival = arrival;
+        }
+
+        int bar() { return (int) note.beat / BEATS_PER_BAR; }
+
+        String beatLabel() {
+            double inBar = note.beat - bar() * BEATS_PER_BAR;
+            int beat = (int) inBar + 1;
+            return inBar % 1 == 0 ? beat + "박" : beat + "&";
         }
     }
 }

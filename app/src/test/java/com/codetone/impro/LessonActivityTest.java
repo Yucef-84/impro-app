@@ -49,15 +49,15 @@ public class LessonActivityTest {
         if (screen != null) screen.pause().stop().destroy();
     }
 
-    @Test public void opensAllElevenLessonsFromTheEditor() {
+    @Test public void opensAllThirteenLessonsFromTheEditor() {
         ActivityController<MainActivity> editor = Robolectric.buildActivity(MainActivity.class).setup();
         assertTrue(label(editor.get(), "레슨").performClick());
         Intent library = shadowOf(editor.get()).getNextStartedActivity();
         assertEquals(LessonActivity.class.getName(), library.getComponent().getClassName());
         editor.pause().stop().destroy();
         screen = Robolectric.buildActivity(LessonActivity.class, library).setup();
-        assertNotNull(label(screen.get(), "0 / 11개 완료"));
-        assertNotNull(label(screen.get(), "중급 · 9–11레슨"));
+        assertNotNull(label(screen.get(), "0 / 13개 완료"));
+        assertNotNull(label(screen.get(), "중급 · 9–13레슨"));
         int number = 1;
         for (LessonCatalog.Lesson entry : LessonCatalog.ALL) {
             press(number + ". " + entry.title);
@@ -116,7 +116,7 @@ public class LessonActivityTest {
         press("레슨 완료");
         close();
         open(null);
-        assertNotNull(label(screen.get(), "1 / 11개 완료"));
+        assertNotNull(label(screen.get(), "1 / 13개 완료"));
         close();
         open("one-note");
         assertTrue(((CheckBox) label(screen.get(), "레슨 완료")).isChecked());
@@ -222,6 +222,60 @@ public class LessonActivityTest {
         choose(7); // 3마디
         assertNotNull(label(screen.get(), "Cmaj7"));
         assertNotNull(label(screen.get(), "목표음  E · 3음"));
+    }
+
+    @Test public void showsBothApproachDirectionsAndAllowsHidingTheCues() {
+        open("half-step-approach");
+        assertNotNull(label(screen.get(), "접근음 D♯\nG7 · 4&"));
+        assertNotNull(label(screen.get(), "도착음 E\nCmaj7 · 1박"));
+        press("바꿔 보기");
+        assertNull(label(screen.get(), "접근음 D♯\nG7 · 4&"));
+        TextView fromAbove = label(screen.get(), "접근음 F\nG7 · 4&");
+        assertNotNull(fromAbove);
+        press("힌트 · 목표음");
+        choose(2);
+        assertEquals(View.GONE, ((View) fromAbove.getParent()).getVisibility());
+        press("힌트 · 숨김");
+        choose(1);
+        assertEquals(View.GONE, ((View) fromAbove.getParent()).getVisibility());
+        assertEquals(View.VISIBLE, label(screen.get(), "구성음  G · B · D · F").getVisibility());
+    }
+
+    @Test public void highlightsBothEnclosureNotesAndTheArrivalAtTheirFrames() {
+        open("enclosure");
+        TextView upper = label(screen.get(), "접근음 F\nG7 · 4박");
+        TextView lower = label(screen.get(), "접근음 D♯\nG7 · 4&");
+        TextView arrival = label(screen.get(), "도착음 E\nCmaj7 · 1박");
+        assertNotNull(upper);
+        assertNotNull(lower);
+        assertNotNull(arrival);
+        LessonCatalog.Lesson lesson = LessonCatalog.find("enclosure");
+        AudioRenderer renderer = new AudioRenderer(lesson.progression, lesson.bpm, 4,
+                true, true, 0, 2, true, Collections.emptyList(), lesson.exercises.get(0).rhythm);
+        ReflectionHelpers.setField(screen.get(), "renderer", renderer);
+        showPlaybackFrame(renderer.countInFrames - 1);
+        assertFalse(upper.isSelected() || lower.isSelected() || arrival.isSelected());
+        showPlaybackFrame(renderer.countInFrames + Math.round(3 * renderer.framesPerBeat));
+        assertTrue(upper.isSelected());
+        long offbeat = renderer.countInFrames + Math.round((3 + 2.0 / 3) * renderer.framesPerBeat);
+        showPlaybackFrame(offbeat - 1);
+        assertFalse(lower.isSelected());
+        showPlaybackFrame(offbeat);
+        assertTrue(lower.isSelected());
+        assertFalse(upper.isSelected());
+        showPlaybackFrame(renderer.countInFrames + Math.round(4 * renderer.framesPerBeat));
+        assertTrue(arrival.isSelected());
+        assertFalse(lower.isSelected());
+        assertNotNull(label(screen.get(), "2마디 · 1 / 4박"));
+    }
+
+    @Test public void onlyShowsCuesInTheSelectedRange() {
+        open("enclosure");
+        press("구간 · 1–2마디");
+        choose(2); // 2마디
+        assertEquals(View.GONE, label(screen.get(), "접근음 F\nG7 · 4박").getVisibility());
+        assertEquals(View.GONE, label(screen.get(), "접근음 D♯\nG7 · 4&").getVisibility());
+        assertEquals(View.VISIBLE, label(screen.get(), "도착음 E\nCmaj7 · 1박").getVisibility());
     }
 
     private void showPlaybackFrame(long frame) {

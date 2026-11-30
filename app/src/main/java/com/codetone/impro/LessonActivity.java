@@ -35,6 +35,7 @@ public final class LessonActivity extends Activity {
     static final String EXTRA_LESSON = "lesson";
     private static final int BG = Color.rgb(16, 21, 19);
     private static final int PANEL = Color.rgb(29, 37, 32);
+    private static final int NOTE_PANEL = Color.rgb(44, 56, 47);
     private static final int GREEN = Color.rgb(194, 238, 140);
     private static final int TEXT = Color.rgb(238, 243, 235);
     private static final int MUTED = Color.rgb(148, 166, 151);
@@ -46,12 +47,14 @@ public final class LessonActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<TextView> lessonStates = new ArrayList<>();
     private final List<Button> sessionControls = new ArrayList<>();
+    private final List<TextView> noteCards = new ArrayList<>();
     private final Button[] exerciseButtons = new Button[2];
     private SharedPreferences progress;
     private LessonCatalog.Lesson lesson;
     private AudioPlayer player;
     private AudioRenderer renderer;
     private TextView instruction, position, chord, hint, status, tempoLabel, completedCount;
+    private LinearLayout timedHints;
     private Button rangeButton, hintButton, exampleButton, practiceButton, slower, faster;
     private Button feelButton, clickButton;
     private Switch repeat;
@@ -134,9 +137,10 @@ public final class LessonActivity extends Activity {
         completedCount = text("", 14, GREEN);
         add(content, completedCount, 0);
         for (int index = 0; index < LessonCatalog.ALL.size(); index++) {
-            if (index == 0) add(content, text("입문 · 1–8레슨", 15, MUTED), 12);
-            if (index == LessonCatalog.INTRODUCTORY_LESSONS)
-                add(content, text("중급 · 9–11레슨", 15, MUTED), 18);
+            if (index == 0) add(content, text("입문 · 1–" + LessonCatalog.INTRODUCTORY_LESSONS + "레슨", 15, MUTED), 12);
+            if (index == LessonCatalog.INTRODUCTORY_LESSONS) {
+                add(content, text("중급 · " + (index + 1) + "–" + LessonCatalog.ALL.size() + "레슨", 15, MUTED), 18);
+            }
             LessonCatalog.Lesson entry = LessonCatalog.ALL.get(index);
             LinearLayout card = column();
             card.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -252,8 +256,12 @@ public final class LessonActivity extends Activity {
         LinearLayout transport = column();
         transport.setBackground(surface(PANEL, 0));
         transport.setPadding(dp(16), dp(8), dp(16), dp(10));
+        if (!exercise().cues.isEmpty()) {
+            timedHints = new LinearLayout(this);
+            add(transport, timedHints, 0);
+        }
         status = text(READY, 13, MUTED);
-        add(transport, status, 0);
+        add(transport, status, timedHints == null ? 0 : 6);
         exampleButton = button("예시 듣기", false);
         exampleButton.setOnClickListener(view -> togglePlayback(true));
         practiceButton = button("반주에 맞춰 연주", true);
@@ -272,6 +280,7 @@ public final class LessonActivity extends Activity {
             style(button, index == exerciseIndex);
         }
         instruction.setText(exercise().instruction);
+        rebuildNoteCards();
         displayedBar = -1;
         int bars = chart().bars.size();
         setRange(Math.min(firstBar, bars - 1), Math.min(endBar, bars));
@@ -341,6 +350,7 @@ public final class LessonActivity extends Activity {
         firstBar = first;
         endBar = Math.max(first + 1, end);
         rangeButton.setText("구간 · " + rangeLabel(firstBar, endBar));
+        updateNoteCardRange();
         showReadyPosition();
         status.setText(READY);
     }
@@ -360,12 +370,61 @@ public final class LessonActivity extends Activity {
 
     private void updateHint() {
         hintButton.setText("힌트 · " + HINT_MODES[hintMode]);
-        hint.setVisibility(hintMode == 2 ? View.GONE : View.VISIBLE);
+        boolean hasTimedHints = timedHints != null;
+        if (hasTimedHints) timedHints.setVisibility(hintMode == 0 ? View.VISIBLE : View.GONE);
+        hint.setVisibility(hintMode == 2 || (hasTimedHints && hintMode == 0) ? View.GONE : View.VISIBLE);
         if (hintMode == 0) {
+            if (hasTimedHints) return;
             String label = chart().bars.size() > LessonCatalog.BARS_PER_BLUES_SECTION ? "연주 힌트  " : "목표음  ";
             hint.setText(label + exercise().targets.get(displayedBar).get(displayedChord));
         } else if (hintMode == 1) {
             hint.setText("구성음  " + chart().bars.get(displayedBar).chords.get(displayedChord).toneNames());
+        }
+    }
+
+    private void rebuildNoteCards() {
+        if (timedHints == null) return;
+        timedHints.removeAllViews();
+        noteCards.clear();
+        for (LessonCatalog.NoteCue cue : exercise().cues) {
+            MusicTheory.Bar bar = chart().bars.get(cue.bar());
+            double beat = cue.note.beat - cue.bar() * LessonCatalog.BEATS_PER_BAR;
+            String symbol = bar.atBeat(beat, LessonCatalog.BEATS_PER_BAR).symbol;
+            String role = cue.arrival ? "도착음" : "접근음";
+            TextView card = text(role + " " + cue.pitch + "\n" + symbol + " · " + cue.beatLabel(), 14, TEXT);
+            card.setGravity(Gravity.CENTER);
+            card.setMinHeight(dp(44));
+            card.setPadding(dp(4), dp(5), dp(4), dp(5));
+            card.setBackground(surface(NOTE_PANEL, 8));
+            timedHints.addView(card, new LinearLayout.LayoutParams(0, -2, 1));
+            noteCards.add(card);
+        }
+    }
+
+    private void updateNoteCardRange() {
+        boolean firstVisible = true;
+        for (int index = 0; index < noteCards.size(); index++) {
+            TextView card = noteCards.get(index);
+            int bar = exercise().cues.get(index).bar();
+            boolean inRange = bar >= firstBar && bar < endBar;
+            card.setVisibility(inRange ? View.VISIBLE : View.GONE);
+            if (inRange) {
+                LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) card.getLayoutParams();
+                params.leftMargin = firstVisible ? 0 : dp(6);
+                card.setLayoutParams(params);
+                firstVisible = false;
+            }
+        }
+    }
+
+    private void updateActiveNoteCards(long frames) {
+        for (int index = 0; index < noteCards.size(); index++) {
+            TextView card = noteCards.get(index);
+            boolean active = renderer != null && renderer.isNoteActive(exercise().cues.get(index).note, frames);
+            if (card.isSelected() == active) continue;
+            card.setSelected(active);
+            card.setTextColor(active ? INK : TEXT);
+            card.setBackground(surface(active ? GREEN : NOTE_PANEL, 8));
         }
     }
 
@@ -443,6 +502,7 @@ public final class LessonActivity extends Activity {
         int bar = firstBar + Math.max(0, beat) / beatsPerBar;
         int chordCount = chart().bars.get(bar).chords.size();
         showCue(bar, renderer.chordIndexAt(frames, chordCount));
+        updateActiveNoteCards(frames);
         if (displayedBeat == beat && displayedPass == pass) return;
         displayedBeat = beat;
         displayedPass = pass;
@@ -471,6 +531,7 @@ public final class LessonActivity extends Activity {
     private void showReadyPosition() {
         position.setText(sectionPrefix(firstBar) + (firstBar + 1) + "마디부터");
         showCue(firstBar, 0);
+        updateActiveNoteCards(0);
     }
 
     private void playbackStopped(boolean completed, String error) {

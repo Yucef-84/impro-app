@@ -12,6 +12,7 @@ public final class EngineTest {
         audioTimingAndSignal();
         lessonPlayback();
         swingTimingAndBackbeat();
+        approachCueTiming();
         System.out.println("PASS: " + checks + " engine checks");
     }
 
@@ -215,7 +216,7 @@ public final class EngineTest {
                 "second chord change uses the scheduled frame");
         check(split.chordIndexAt(split.countInFrames + split.totalFrames, 3) == 0, "chord cue resets at the range loop boundary");
 
-        check(LessonCatalog.ALL.size() == 11, "eleven lessons are available");
+        check(LessonCatalog.ALL.size() == 13, "thirteen lessons are available");
         for (LessonCatalog.Lesson lesson : LessonCatalog.ALL) {
             check(LessonCatalog.find(lesson.id) == lesson, "lesson ID lookup");
             check(lesson.exercises.size() == 2, "each lesson has follow and vary exercises");
@@ -225,9 +226,14 @@ public final class EngineTest {
                 int bars = chart.bars.size();
                 short[] backing = render(new AudioRenderer(chart, bpm, 4, false, true, 0, bars, true,
                         java.util.List.of(), exercise.rhythm), 1024);
-                check(exercise.targets.size() == bars, "target hint provided for every lesson bar");
-                for (int bar = 0; bar < bars; bar++)
-                    check(exercise.targets.get(bar).size() == chart.bars.get(bar).chords.size(), "hint provided for each chord change");
+                if (exercise.cues.isEmpty()) {
+                    check(exercise.targets.size() == bars, "target hint provided for every lesson bar");
+                    for (int bar = 0; bar < bars; bar++)
+                        check(exercise.targets.get(bar).size() == chart.bars.get(bar).chords.size(), "hint provided for each chord change");
+                } else {
+                    for (LessonCatalog.NoteCue cue : exercise.cues)
+                        check(cue.bar() < bars && exercise.melody.contains(cue.note), "timed hint comes from the example melody");
+                }
                 check(!exercise.melody.isEmpty(), "lesson has an example");
                 for (AudioRenderer.MelodyNote note : exercise.melody)
                     check(note.beat + note.length <= bars * 4, "example note fits within the lesson");
@@ -313,6 +319,51 @@ public final class EngineTest {
         check(comparison.exercises.get(0).rhythm.feel == AudioRenderer.Feel.STRAIGHT
                         && comparison.exercises.get(1).rhythm.feel == AudioRenderer.Feel.SWING,
                 "comparison changes feel");
+    }
+
+    private static void approachCueTiming() {
+        LessonCatalog.Lesson approach = LessonCatalog.find("half-step-approach");
+        var below = approach.exercises.get(0).cues;
+        var above = approach.exercises.get(1).cues;
+        check(below.get(0).note.midi == 75 && above.get(0).note.midi == 77, "approach uses both sides of E");
+        check(below.get(0).beatLabel().equals("4&") && below.get(1).beatLabel().equals("1박"),
+                "single approach and landing labels match their beat positions");
+        LessonCatalog.Lesson enclosure = LessonCatalog.find("enclosure");
+        var cues = enclosure.exercises.get(0).cues;
+        var upper = cues.get(0).note;
+        var lower = cues.get(1).note;
+        var arrival = cues.get(2).note;
+        check(upper.midi == 77 && lower.midi == 75 && arrival.midi == 76, "enclosure approaches E from above and below");
+        check(!cues.get(0).arrival && !cues.get(1).arrival && cues.get(2).arrival, "arrival has a separate cue role");
+
+        int bpm = 73;
+        for (AudioRenderer.Feel feel : AudioRenderer.Feel.values()) {
+            var rhythm = new AudioRenderer.Rhythm(feel, AudioRenderer.ClickPattern.EVERY_BEAT, false);
+            var isolated = new AudioRenderer(MusicTheory.parse("NC | NC"), bpm, 4,
+                    false, false, 0, 2, true, java.util.List.of(lower), rhythm);
+            short[] pcm = render(isolated, 513);
+            double eighth = feel == AudioRenderer.Feel.SWING ? 2.0 / 3 : .5;
+            int start = (int) (isolated.countInFrames + Math.round((3 + eighth) * isolated.framesPerBeat));
+            check(isSilent(pcm, (int) isolated.countInFrames, start) && !isSilent(pcm, start, start + 1024),
+                    "approach PCM starts at the selected straight or swing subdivision");
+            check(!isolated.isNoteActive(lower, start - 1) && isolated.isNoteActive(lower, start), "visual onset uses audio frame");
+            long arrivalFrame = isolated.countInFrames + Math.round(4 * isolated.framesPerBeat);
+            check(!isolated.isNoteActive(lower, arrivalFrame) && isolated.isNoteActive(arrival, arrivalFrame),
+                    "approach highlight yields to arrival on the next downbeat");
+            check(!isolated.isNoteActive(arrival, isolated.countInFrames + isolated.totalFrames),
+                    "one-pass playback does not hold a highlight after completion");
+
+            var backing = new AudioRenderer(enclosure.progression, bpm, 4, true, true,
+                    0, 2, true, java.util.List.of(), rhythm);
+            check(!backing.isNoteActive(lower, backing.countInFrames - 1), "count-in leaves all cues idle");
+            check(backing.isNoteActive(lower, start + backing.totalFrames),
+                    "backing-only playback highlights the swung cue on repeat");
+
+            var finalBar = new AudioRenderer(enclosure.progression, bpm, 4, true, true,
+                    1, 2, true, java.util.List.of(), rhythm);
+            check(finalBar.isNoteActive(arrival, finalBar.countInFrames) && !finalBar.isNoteActive(lower, finalBar.countInFrames),
+                    "a range starting at the second bar rebases the arrival and excludes the approach");
+        }
     }
 
     private static boolean isSilent(short[] samples, int start, int end) {
